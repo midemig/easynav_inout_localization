@@ -7,7 +7,7 @@ Localización interior/exterior para [EasyNav](https://github.com/EasyNavigation
 |---|---|
 | `easynav_source_arbiter` | **El método.** Árbitro genérico de N fuentes de localización: evalúa, selecciona y fusiona las que se declaran en su configuración (un AMCL alojado, el GNSS, odometrías, UWB…), estima el sesgo de cada fuente sesgada contra un ancla y no salta en los relevos. Plugin `easynav_source_arbiter/SourceArbiter`, núcleo `ArbiterFilter` sin ROS, `arbiter_replay` offline y tests. Diseño en su `README.md`. |
 | `easynav_hybrid_localizer` | Localizadores anteriores (`HybridLocalizer`, `TchLocalizer`), las configuraciones y mapas de los escenarios (URJC two_floors y campus, i2Nav, simulación), `run_experiment.sh`, `sensor_conditioner` y `navmap_from_viewpoints` (mapas NavMap/Bonxai desde nubes con viewpoints; `--export-obj`). |
-| `patches/easynav_plugins_arbiter.patch` | Cambios en `easynav_plugins` que el árbitro necesita: AMCL con calidad, pistas, reinicio y consulta de encaje (`localizer.accepts_fit`), arreglo de la primera odometría; FusionLocalizer con `global_filter.plugin`. Se aplica con `scripts/apply_patches.sh`. |
+| `patches/easynav_plugins_arbiter.patch` | Cambios en `easynav_plugins` que el árbitro necesita: AMCL con calidad, pistas, reinicio y consulta de encaje (`localizer.accepts_fit`), arreglo de la primera odometría; FusionLocalizer con `global_filter.plugin`. Ya están en el fork [`midemig/easynav_plugins`](https://github.com/midemig/easynav_plugins) (rama `inout`), que es el que importa `dependencies.repos`; el parche queda como referencia (`scripts/apply_patches.sh` lo aplica sobre un `easynav_plugins` de upstream). |
 | `tools/` | Herramientas de datos y análisis (colcon las ignora): `i2nav_tools/` (preparar i2Nav/FusionPortable, evaluación online/offline, análisis GNSS, ajuste del modelo GNSS del simulador, informes) y `urjc_gt/` (ground truth de los bags URJC: odometría LiDAR, relocalización contra el mapa, grafo de poses 6 GdL, mapas del campus). |
 
 El gemelo simulado del campus URJC está en el repo hermano
@@ -24,11 +24,10 @@ mkdir -p ~/inout_ws/src && cd ~/inout_ws/src
 # repos privados: autenticarse antes (gh auth login, o clave SSH / token en GitHub)
 git clone https://github.com/midemig/easynav_inout_localization.git
 git clone https://github.com/midemig/inout_sim.git          # opcional: el simulador
-vcs import < easynav_inout_localization/dependencies.repos  # EasyNavigation, NavMap, easynav_plugins, yaets
-easynav_inout_localization/scripts/apply_patches.sh          # nuestros cambios en easynav_plugins
+vcs import < easynav_inout_localization/dependencies.repos  # EasyNavigation, NavMap, yaets y easynav_plugins (fork midemig)
 
 cd ~/inout_ws
-source /opt/ros/rolling/setup.bash
+source /opt/ros/rolling/setup.bash   # en cada terminal nuevo (sin esto: "Could not find ament_cmake")
 sudo rosdep init        # sólo la primera vez en el ordenador
 rosdep update
 rosdep install --from-paths src --ignore-src -r -y
@@ -42,8 +41,9 @@ colcon test --packages-select easynav_source_arbiter && colcon test-result --ver
 ```
 
 `dependencies.repos` fija los commits con los que se desarrolló (EasyNav rolling de finales de
-octubre de 2026); el parche está hecho sobre ese commit de `easynav_plugins`. Para pasar a versiones
-más nuevas hay que volver a aplicar el parche a mano.
+octubre de 2026). `easynav_plugins` viene del fork `midemig/easynav_plugins`, rama `inout` (upstream
+`6228395` + nuestros cambios); para pasar a una versión más nueva de upstream hay que rebasar esa
+rama.
 
 ## Uso
 

@@ -1,6 +1,6 @@
 # Sources this repository builds against (vcs import src < dependencies.repos). Pinned to the
-# commits it was developed and tested with (ROS 2 Rolling, November 2026). easynav_plugins then
-# needs patches/easynav_plugins_arbiter.patch (scripts/apply_patches.sh).
+# commits it was developed and tested with (ROS 2 Rolling, November 2026). easynav_plugins comes
+# from midemig's fork, branch inout: upstream 6228395 plus the changes the arbiter needs.
 repositories:
   ThirdParty/yaets:
     type: git
@@ -16,5 +16,5 @@ repositories:
     version: 3c7489e10a73cc170d6d9d904c5a19246fc5a321
   easynav_plugins:
     type: git
-    url: https://github.com/EasyNavigation/easynav_plugins.git
-    version: 6228395d4b7d5ebf82dba5459fc234f311dd81d2
+    url: https://github.com/midemig/easynav_plugins.git
+    version: 2623cb17546e56dbf84485deab6aebf82ed1ab8f
