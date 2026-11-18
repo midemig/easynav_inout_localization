@@ -1,0 +1,6 @@
+# URJC gps_inout_1 (north building -> streets west of it -> back in), 2026-11-13: initial pose (the reference trajectory's first pose,
+# $H/analysis/posegraph_north.py; the height picks the level)
+localizer_node:
+  ros__parameters:
+    amcl:
+      initial_pose: {x: -0.389, y: 93.184, z: 6.93, yaw: 1.6303}

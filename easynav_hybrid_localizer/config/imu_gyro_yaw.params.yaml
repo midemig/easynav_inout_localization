@@ -1,0 +1,7 @@
+# The IMU republished by sensor_conditioner with the yaw integrated from the gyro
+# (run with IMU_GYRO_YAW=1): its absolute yaw jumps tens of degrees indoors.
+sensors_node:
+  ros__parameters:
+    imu:
+      topic: /imu/data_gyro_yaw
+      type: sensor_msgs/msg/Imu

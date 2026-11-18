@@ -1,0 +1,6 @@
+# URJC gps_inout_canyon (streets around two_floors: urban canyon), 2026-11-13: initial pose (the reference trajectory's first pose,
+# $H/analysis/posegraph_north.py; the height picks the level)
+localizer_node:
+  ros__parameters:
+    amcl:
+      initial_pose: {x: -37.899, y: -52.378, z: 3.29, yaw: 0.1260}

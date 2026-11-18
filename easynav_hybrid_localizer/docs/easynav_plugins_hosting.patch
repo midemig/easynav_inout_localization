@@ -1,0 +1,227 @@
+diff --git a/localizers/easynav_fusion_localizer/include/easynav_fusion_localizer/FusionLocalizer.hpp b/localizers/easynav_fusion_localizer/include/easynav_fusion_localizer/FusionLocalizer.hpp
+index a3f2a7b..90f9633 100644
+--- a/localizers/easynav_fusion_localizer/include/easynav_fusion_localizer/FusionLocalizer.hpp
++++ b/localizers/easynav_fusion_localizer/include/easynav_fusion_localizer/FusionLocalizer.hpp
+@@ -15,6 +15,7 @@
+ 
+ #pragma once
+ 
++#include <mutex>
+ #include <optional>
+ #include <memory>
+ #include <vector>
+@@ -61,6 +62,26 @@ protected:
+   /// @brief Last known pose, applied once the global filter has an estimate.
+   std::optional<geometry_msgs::msg::PoseWithCovarianceStamped> pending_last_pose_;
+ 
++  /// @brief Pose from /initialpose, applied in the RT cycle (which owns the filters).
++  std::optional<geometry_msgs::msg::PoseWithCovarianceStamped> pending_init_pose_;
++
++  /// @brief Guards the pending poses, set from other threads.
++  std::mutex pending_mutex_;
++
++  /// @brief Whether /initialpose moves the GNSS frame so that the current GNSS position maps to
++  /// the pose ("initial_pose.shift_gnss_origin"); off when the poses are already in the
++  /// georeferenced map frame.
++  bool shift_gnss_origin_ {true};
++
++  /// @brief Stamp of the last pose taken from the NavState key "localizer.reset_pose".
++  rclcpp::Time last_reset_stamp_ {0, 0, RCL_ROS_TIME};
++
++  /// @brief Takes @p pose (with its covariance) in the global filter, and in the local one with
++  /// @p local; with @p shift_origin, the GNSS frame is moved first so that the current GNSS
++  /// position maps to it. Called in the RT cycle.
++  void apply_pose_(
++    const geometry_msgs::msg::PoseWithCovarianceStamped & pose, bool shift_origin, bool local);
++
+ protected:
+   /**
+    * @brief Hook de inicialización de MethodBase.
+diff --git a/localizers/easynav_fusion_localizer/src/easynav_fusion_localizer/FusionLocalizer.cpp b/localizers/easynav_fusion_localizer/src/easynav_fusion_localizer/FusionLocalizer.cpp
+index 8a2805f..63e9167 100644
+--- a/localizers/easynav_fusion_localizer/src/easynav_fusion_localizer/FusionLocalizer.cpp
++++ b/localizers/easynav_fusion_localizer/src/easynav_fusion_localizer/FusionLocalizer.cpp
+@@ -53,6 +53,9 @@ void FusionLocalizer::on_initialize()
+       *node, plugin_name + ".initial_pose.use_last_known",
+       use_last_known_pose_);
+     node->get_parameter(plugin_name + ".initial_pose.use_last_known", use_last_known_pose_);
++    easynav::declare_parameter_if_absent<bool>(
++      *node, plugin_name + ".initial_pose.shift_gnss_origin", shift_gnss_origin_);
++    node->get_parameter(plugin_name + ".initial_pose.shift_gnss_origin", shift_gnss_origin_);
+     easynav::declare_parameter_if_absent<bool>(
+       *node, plugin_name + ".navmap_terrain", navmap_terrain_);
+     node->get_parameter(plugin_name + ".navmap_terrain", navmap_terrain_);
+@@ -169,6 +172,7 @@ void FusionLocalizer::on_last_known_pose(
+ {
+   // Only the global filter estimates the pose in the map frame ("robot_pose").
+   if (use_last_known_pose_ && has_global_filter_) {
++    std::lock_guard<std::mutex> lock(pending_mutex_);
+     pending_last_pose_ = pose;
+   }
+ }
+@@ -176,12 +180,20 @@ void FusionLocalizer::on_last_known_pose(
+ void FusionLocalizer::init_pose_callback(
+   const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg)
+ {
++  std::lock_guard<std::mutex> lock(pending_mutex_);
+   pending_last_pose_.reset();  // A newer pose supersedes the last known one.
++  pending_init_pose_ = *msg;
++}
++
++void FusionLocalizer::apply_pose_(
++  const geometry_msgs::msg::PoseWithCovarianceStamped & pose, bool shift_origin, bool local)
++{
++  auto msg = std::make_shared<geometry_msgs::msg::PoseWithCovarianceStamped>(pose);
+   terrain_.set_height_hint(msg->pose.pose.position.z);
+   if (has_global_filter_) {
+     nav_msgs::msg::Odometry global_odom;
+     // Get current position to calculate the offset
+-    if (ukf_global_->getFilteredOdometryMessage(&global_odom)) {
++    if (shift_origin && ukf_global_->getFilteredOdometryMessage(&global_odom)) {
+       double current_x = global_odom.pose.pose.position.x;
+       double current_y = global_odom.pose.pose.position.y;
+ 
+@@ -201,7 +213,7 @@ void FusionLocalizer::init_pose_callback(
+     first_pose_received_ = true;
+   }
+ 
+-  if (has_local_filter_) {
++  if (local && has_local_filter_) {
+     ukf_local_->setPoseCallback(msg);
+   }
+ }
+@@ -210,6 +222,31 @@ void FusionLocalizer::update_rt(NavState & nav_state)
+ {
+   const auto & tf_info = RTTFBuffer::getInstance()->get_tf_info();
+ 
++  // A pose handed over by a plugin hosting this one, already in the georeferenced map frame:
++  // each new stamp is a new reset
++  if (nav_state.has("localizer.reset_pose")) {
++    const auto & reset =
++      nav_state.get<geometry_msgs::msg::PoseWithCovarianceStamped>("localizer.reset_pose");
++    const rclcpp::Time stamp(reset.header.stamp, RCL_ROS_TIME);
++    if (stamp > last_reset_stamp_) {
++      last_reset_stamp_ = stamp;
++      {
++        std::lock_guard<std::mutex> lock(pending_mutex_);
++        pending_last_pose_.reset();
++      }
++      apply_pose_(reset, false, false);  // the local filter keeps its odom frame
++    }
++  }
++
++  std::optional<geometry_msgs::msg::PoseWithCovarianceStamped> init_pose;
++  {
++    std::lock_guard<std::mutex> lock(pending_mutex_);
++    init_pose.swap(pending_init_pose_);
++  }
++  if (init_pose) {
++    apply_pose_(*init_pose, shift_gnss_origin_, true);
++  }
++
+   if (has_global_filter_) {
+     terrain_nav_state_ = &nav_state;
+     if (n_gps_sensors_ && nav_state.has_group("gnss")) {
+@@ -253,10 +290,14 @@ void FusionLocalizer::update_rt(NavState & nav_state)
+     ukf_global_->periodicUpdate();
+ 
+     nav_msgs::msg::Odometry global_odom;
+-    if (pending_last_pose_ && ukf_global_->getFilteredOdometryMessage(&global_odom)) {
+-      init_pose_callback(
+-        std::make_shared<geometry_msgs::msg::PoseWithCovarianceStamped>(*pending_last_pose_));
+-      pending_last_pose_.reset();
++    std::optional<geometry_msgs::msg::PoseWithCovarianceStamped> last_pose;
++    if (ukf_global_->getFilteredOdometryMessage(&global_odom)) {
++      std::lock_guard<std::mutex> lock(pending_mutex_);
++      last_pose.swap(pending_last_pose_);
++    }
++    if (last_pose) {
++      // In the map frame already: it must not move the GNSS frame
++      apply_pose_(*last_pose, false, true);
+     }
+     if (ukf_global_->getFilteredOdometryMessage(&global_odom)) {
+       if (navmap_terrain_) {
+diff --git a/localizers/easynav_navmap_localizer/include/easynav_navmap_localizer/AMCLLocalizer.hpp b/localizers/easynav_navmap_localizer/include/easynav_navmap_localizer/AMCLLocalizer.hpp
+index e880c8f..d619e79 100644
+--- a/localizers/easynav_navmap_localizer/include/easynav_navmap_localizer/AMCLLocalizer.hpp
++++ b/localizers/easynav_navmap_localizer/include/easynav_navmap_localizer/AMCLLocalizer.hpp
+@@ -195,6 +195,13 @@ protected:
+   /// @brief Whether to start from the last known pose after a reconfiguration.
+   bool use_last_known_pose_ {true};
+ 
++  /// @brief Whether to publish map -> odom (TF and RTTFBuffer): off when another plugin hosts
++  /// this one and publishes it ("publish_tf").
++  bool publish_tf_ {true};
++
++  /// @brief Stamp of the last pose taken from the NavState key "localizer.reset_pose".
++  rclcpp::Time last_reset_stamp_ {0, 0, RCL_ROS_TIME};
++
+   /**
+    * @brief Update odom from TFs instead of a odom topic
+    *
+diff --git a/localizers/easynav_navmap_localizer/src/easynav_navmap_localizer/AMCLLocalizer.cpp b/localizers/easynav_navmap_localizer/src/easynav_navmap_localizer/AMCLLocalizer.cpp
+index ec87e9d..fd0d502 100644
+--- a/localizers/easynav_navmap_localizer/src/easynav_navmap_localizer/AMCLLocalizer.cpp
++++ b/localizers/easynav_navmap_localizer/src/easynav_navmap_localizer/AMCLLocalizer.cpp
+@@ -396,6 +396,7 @@ void AMCLLocalizer::on_initialize()
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".min_noise_xy", 0.05);
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".min_noise_yaw", 0.05);
+   easynav::declare_parameter_if_absent<bool>(*node, plugin_name + ".compute_odom_from_tf", false);
++  easynav::declare_parameter_if_absent<bool>(*node, plugin_name + ".publish_tf", publish_tf_);
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".inflation_stddev", 0.05);
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".inflation_prob_min", 0.01);
+   easynav::declare_parameter_if_absent<int>(*node, plugin_name + ".correct_max_points", 1500);
+@@ -431,6 +432,7 @@ void AMCLLocalizer::on_initialize()
+   node->get_parameter<double>(plugin_name + ".min_noise_xy", min_noise_xy_);
+   node->get_parameter<double>(plugin_name + ".min_noise_yaw", min_noise_yaw_);
+   node->get_parameter<bool>(plugin_name + ".compute_odom_from_tf", compute_odom_from_tf_);
++  node->get_parameter<bool>(plugin_name + ".publish_tf", publish_tf_);
+   node->get_parameter<std::string>(plugin_name + ".perception_model", perception_model);
+ 
+   node->get_parameter<double>(plugin_name + ".inflation_stddev", inflation_stddev_);
+@@ -702,7 +704,9 @@ AMCLLocalizer::reinitialize_(
+     tf2::Quaternion q_particle;
+     q_particle.setRPY(0.0, 0.0, new_yaw);
+ 
+-    poses.emplace_back(i, tf2::Transform(q_particle, tf2::Vector3(new_x, new_y, 0.0)));
++    // At the pose's height: the NavMap places the particle on the surface below it
++    poses.emplace_back(
++      i, tf2::Transform(q_particle, tf2::Vector3(new_x, new_y, pose.position.z)));
+ 
+     particles_[i].hits = 0;
+     particles_[i].possible_hits = 0;
+@@ -740,7 +744,7 @@ AMCLLocalizer::reinitialize_(
+   // map->basefootprint: the requested pose (the particles take it in the RT thread)
+   tf2::Quaternion q_mean;
+   q_mean.setRPY(0.0, 0.0, mean_yaw);
+-  tf2::Transform map2bf(q_mean, tf2::Vector3(mean_x, mean_y, 0.0));
++  tf2::Transform map2bf(q_mean, tf2::Vector3(mean_x, mean_y, pose.position.z));
+ 
+   // Publish TF if odom transform is already known
+   if (initialized_odom_) {
+@@ -795,6 +799,17 @@ void AMCLLocalizer::update_rt(NavState & nav_state)
+ 
+ void AMCLLocalizer::update(NavState & nav_state)
+ {
++  // A pose handed over by a plugin hosting this one: each new stamp is a new reset
++  if (nav_state.has("localizer.reset_pose")) {
++    const auto & reset =
++      nav_state.get<geometry_msgs::msg::PoseWithCovarianceStamped>("localizer.reset_pose");
++    const rclcpp::Time stamp(reset.header.stamp, RCL_ROS_TIME);
++    if (stamp > last_reset_stamp_) {
++      last_reset_stamp_ = stamp;
++      reinitialize_(reset, true);
++    }
++  }
++
+   correct(nav_state);
+   if ((get_node()->now() - last_reseed_).seconds() > reseed_time_) {
+     reseed(); last_reseed_ = get_node()->now();
+@@ -1438,6 +1453,7 @@ static inline bool is_finite_tf(const tf2::Transform & T)
+ 
+ void AMCLLocalizer::publishTF(const tf2::Transform & map2bf)
+ {
++  if (!publish_tf_) {return;}
+   if (!is_finite_tf(map2bf)) {
+     RCLCPP_ERROR(get_node()->get_logger(), "publishTF: invalid transform");
+     return;

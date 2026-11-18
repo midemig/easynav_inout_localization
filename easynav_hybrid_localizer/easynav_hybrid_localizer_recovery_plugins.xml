@@ -1,0 +1,16 @@
+<class_libraries>
+  <library path="easynav_localizer_switching">
+    <class name="easynav_hybrid_localizer/LocalizationSourceEvaluator" type="easynav::LocalizationSourceEvaluator" base_class_type="easynav_diagnostic_recovery::RecoveryEvaluatorBase">
+      <description>
+      Diagnoses (hardware_id "localizer.source") when the localizer in use does not suit the GNSS
+      conditions: the GNSS localizer under open sky, the map localizer elsewhere.
+      </description>
+    </class>
+    <class name="easynav_hybrid_localizer/LocalizerSwitchMitigation" type="easynav::LocalizerSwitchMitigation" base_class_type="easynav_diagnostic_recovery::RecoveryMitigationBase">
+      <description>
+      Asks SwitchingRecoveryManager to switch to the localizer a "localizer.source" diagnostic
+      names.
+      </description>
+    </class>
+  </library>
+</class_libraries>

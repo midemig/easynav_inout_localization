@@ -1,0 +1,9 @@
+# Scenario: the 3D map (Bonxai, for the AMCL) only covers what the mapping runs saw from indoors
+# (GNSS sigma > 4 m: two_floors and the building north of it); the NavMap surface covers the
+# whole campus.
+maps_manager_node:
+  ros__parameters:
+    bonxai:
+      bonxai_path_file: maps/urjc_campus_indoor_bonxai.pcd
+    navmap:
+      navmap_path_file: maps/urjc_campus.navmap

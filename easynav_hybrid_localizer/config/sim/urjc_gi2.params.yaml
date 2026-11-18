@@ -1,0 +1,20 @@
+# inout_sim world urjc_gi2 (the URJC campus built from the robot's maps, the trajectory of the real
+# bag replayed): the real campus maps, the bag's initial pose, the Summit XL's antenna lever
+maps_manager_node:
+  ros__parameters:
+    bonxai: {bonxai_path_file: maps/urjc_campus_bonxai.pcd}
+    navmap: {navmap_path_file: maps/urjc_campus.navmap}
+localizer_node:
+  ros__parameters:
+    amcl:
+      initial_pose: {x: 0.637, y: 93.445, z: 6.95, yaw: 0.0298}
+    fusion: {latitude_origin: 40.2833433, longitude_origin: -3.8214683, altitude_origin: 737.3}
+    hybrid:
+      gnss_health:
+        antenna_offset: [-0.240, 0.095]
+    tch:
+      gnss:
+        antenna_offset: [-0.240, 0.095]
+    arbiter:
+      gnss:
+        lever: [-0.240, 0.095]

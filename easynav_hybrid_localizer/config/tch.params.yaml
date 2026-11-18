@@ -1,0 +1,124 @@
+# TchLocalizer: one filter (pose, odometry scale error, GNSS bias) fuses the wheel odometry with the
+# IMU's turns, the NavMap AMCL ("amcl", hosted: load amcl.params.yaml before this file) and the raw
+# GNSS fixes (the sensor in NavState group gnss). Their noise is learnt, and their consistency
+# checked, from their position increments (Three-Cornered Hat, the odometry as reference corner).
+# The GNSS frame origin is fusion.latitude_origin / longitude_origin (as the datasets' files give
+# it) unless tch.gnss.latitude_origin / longitude_origin are set. Load the dataset's overrides
+# after this file (antenna, heading source). See src/easynav_hybrid_localizer/README.md.
+localizer_node:
+  ros__parameters:
+    use_sim_time: true
+    localizer_types: [tch]
+    amcl:
+      publish_tf: false             # only TchLocalizer publishes map -> odom
+    fusion:
+      # The GNSS frame origin (as fusion.params.yaml gives it for URJC; the datasets' files,
+      # loaded after this one, set theirs)
+      latitude_origin: 40.283343289
+      longitude_origin: -3.821468284
+    tch:
+      rt_freq: 50.0
+      freq: 10.0
+      plugin: easynav_hybrid_localizer/TchLocalizer
+      heading: imu                  # turns from the IMU's yaw (imu) or the odometry's (odom)
+      dead_reckoning_max_time: 30.0 # without any source in use: WARN after 5 s, ERROR after this
+      map:
+        name: amcl                  # the hosted map localizer (its parameters' prefix)
+        min_sigma: 0.05             # smallest AMCL deviation (m, rad)
+        min_yaw_sigma: 0.02
+        slide_lag: 10.0             # AMCL against the odometry also over this lag (s): slides
+      odometry:                     # the wheels (with the heading source): the noise model is
+                                    # the hat's prior, corrected once another odometry resolves it
+                                    # (keep it pessimistic: an optimistic prior weighs more)
+        long_var: 4.0e-4            # m^2 per metre travelled, along the motion
+        lat_var: 1.0e-4             # and across
+        rotation_var: 1.0e-4        # rad^2 per radian turned (a gyro; 2.5e-3 for wheel yaw)
+        heading_drift_var: 1.0e-5   # rad^2 per second
+        scale_sigma: 0.03           # distance scale error (estimated as a state)
+        rot_scale_sigma: 0.01       # turn scale error (estimated as a state)
+        scale_warmup: 20.0          # scales learnt only after these metres from the start or a re-seed
+        prior_weight: 5.0           # weight of the noise model in the hat, in increments
+      initial_pose:                 # the starting pose (AMCL's) is a guess: at least this deviation
+        sigma: 0.5
+        yaw_sigma: 0.1
+      # Other odometries (nav_msgs/Odometry topics, e.g. scripts/lidar_odometry.py): a corner of
+      # the hat (they make the wheels' noise estimable) and a check of the wheels (slips). fuse:
+      # whether they also correct the filter. sensor: the physical sensor (a LiDAR odometry and
+      # AMCL share the LiDAR: they never vouch for each other)
+      odometries:
+        names: [""]                 # e.g. [lidar]; [""] = none
+        fuse: false
+        lidar: {topic: /lidar_odom, sensor: lidar}
+      gnss:
+        antenna_offset: [-0.240, 0.095]   # base_footprint -> gps_link (URJC Summit XL)
+        max_age: 2.0                # oldest usable fix (s)
+        # error = session bias (atmosphere: slow random walk) + multipath (Gauss-Markov) + white;
+        # multipath deviation and time constant, white noise and session drift come from the
+        # variogram of the GNSS against the AMCL-held filter (adapt_multipath); these until then
+        session_sigma: 2.0          # how far off a receiver may be when it starts (m)
+        session_drift: 1.0e-5       # m^2/s
+        multipath_sigma: 1.5        # m
+        multipath_tau: 60.0         # s
+        adapt_multipath: true
+        lag: 0.0                    # time offset of the fixes (s; analysis/tch_sync.py measures it)
+        estimate_lag: false         # apply the online estimate (diagnostic only by default)
+      # Kidnapping: a GNSS that says it is fine (deviation under max_sigma m), consistent in the
+      # distance it travels, kept out by the absolute test for time s: the filter is suspect. The
+      # scan fitting better where the GNSS says (or an offset beyond gate as a bias) re-initializes
+      # it there; AMCL is then re-seeded. test.kidnap_at / kidnap_offset simulate one.
+      kidnap:
+        time: 10.0
+        max_sigma: 3.0
+        gate: 13.8
+      # Three-Cornered Hat: an epoch at each fix (every epoch_period s without them); increments
+      # of at least min_motion m, a forgetting horizon of window increments, trusted after
+      # min_samples, never below min_increment_sigma (m) / min_increment_yaw_sigma (rad)
+      hat:
+        epoch_period: 1.0
+        min_motion: 0.15
+        window: 30
+        min_samples: 10
+        min_increment_sigma: 0.03
+        min_increment_yaw_sigma: 0.01
+      # Chi-square gates (99 % to stay, 95 % to come back), exclusion after fail_count failed
+      # epochs out of fail_window, readmission after ok_count in a row; a source absent for
+      # max_gap s has to come back
+      supervision:
+        gate2: 9.21
+        gate3: 11.34
+        gate2_readmit: 5.99
+        gate3_readmit: 7.81
+        fail_window: 5
+        fail_count: 3
+        ok_count: 3
+        max_gap: 5.0
+      # Who is right when AMCL is excluded: a consistent, converged AMCL whose pose fits the scan
+      # on the map (at least score_min) score_margin better than the filter's re-anchors the
+      # filter. Otherwise AMCL is re-seeded from the filter (GNSS in use, filter deviation under
+      # max_sigma m, at least score_min of the scan on the map there), at most every period s;
+      # accepted after ok_count consistent epochs with its particles within converged_sigma m,
+      # else dropped after timeout s. The scan not fitting at the filter's pose, the seed goes to
+      # the best fit within search_radius m (grid of search_step m): with AMCL out, an error it
+      # had may sit in the GNSS bias, where the GNSS alone cannot see it (0: off)
+      seed:
+        max_sigma: 3.0
+        score_min: 0.45
+        score_margin: 0.1
+        period: 10.0
+        timeout: 15.0
+        converged_sigma: 0.5
+        inflation: 2.0
+        search_radius: 4.0
+        search_step: 0.5
+      map_score:
+        points: 600
+        min_height: 0.3
+        max_range: 30.0
+        voxel: 0.3
+      # The published pose follows the filter with time constant tau, at most at
+      # max_linear_speed + relative_speed * error (m/s), likewise in rotation
+      transition:
+        tau: 0.3
+        max_linear_speed: 0.5
+        max_angular_speed: 0.3
+        relative_speed: 0.2

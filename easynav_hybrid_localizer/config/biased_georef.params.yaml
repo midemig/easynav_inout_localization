@@ -1,0 +1,8 @@
+# Scenario: the map georeferenced with the GNSS of the mapping run (prueba_03) only. That day's
+# receiver bias differs from prueba_00's: its fixes appear ~3.4 m away from the map. Simulated by
+# moving the GNSS frame's origin by (0.38, -3.42) m.
+localizer_node:
+  ros__parameters:
+    fusion:
+      latitude_origin: 40.283312511
+      longitude_origin: -3.821463441

@@ -1,0 +1,396 @@
+--- a/localizers/easynav_navmap_localizer/README.md	2026-10-26 12:00:57.000000000 +0100
++++ b/localizers/easynav_navmap_localizer/README.md	2026-11-11 19:55:18.039309890 +0100
+@@ -36,6 +36,7 @@
+ | `<plugin>.num_particles` | `int` | `100` | Number of AMCL particles. |
+ | `<plugin>.initial_pose.x` | `double` | `0.0` | Initial X position (m). |
+ | `<plugin>.initial_pose.y` | `double` | `0.0` | Initial Y position (m). |
++| `<plugin>.initial_pose.z` | `double` | `0.0` | Initial height (m): picks the surface (floor) the robot starts on. |
+ | `<plugin>.initial_pose.yaw` | `double` | `0.0` | Initial yaw (rad). |
+ | `<plugin>.initial_pose.std_dev_xy` | `double` | `0.5` | Std dev used to sample initial X/Y. |
+ | `<plugin>.initial_pose.std_dev_yaw` | `double` | `0.5` | Std dev used to sample initial yaw. |
+--- a/localizers/easynav_navmap_localizer/src/easynav_navmap_localizer/AMCLLocalizer.cpp	2026-11-11 19:55:17.921310122 +0100
++++ b/localizers/easynav_navmap_localizer/src/easynav_navmap_localizer/AMCLLocalizer.cpp	2026-11-11 19:55:18.104309762 +0100
+@@ -30,6 +30,7 @@
+ 
+ #include "pcl/point_cloud.h"
+ #include "pcl/point_types.h"
++#include "std_msgs/msg/float64_multi_array.hpp"
+ #include "bonxai/bonxai.hpp"
+ #include "bonxai/probabilistic_map.hpp"
+ #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
+@@ -374,12 +375,15 @@
+   const auto & plugin_name = get_plugin_name();
+ 
+   int num_particles = 100;
+-  double x_init = 0.0, y_init = 0.0, yaw_init = 0.0, std_dev_xy = 0.5, std_dev_yaw = 0.5;
++  double x_init = 0.0, y_init = 0.0, z_init = 0.0, yaw_init = 0.0;
++  double std_dev_xy = 0.5, std_dev_yaw = 0.5;
+   std::string perception_model;
+ 
+   easynav::declare_parameter_if_absent<int>(*node, plugin_name + ".num_particles", 100);
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".initial_pose.x", 0.0);
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".initial_pose.y", 0.0);
++  // The height picks the surface the robot starts on (maps with more than one floor)
++  easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".initial_pose.z", 0.0);
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".initial_pose.yaw", 0.0);
+   easynav::declare_parameter_if_absent<double>(
+     *node, plugin_name + ".initial_pose.std_dev_xy",
+@@ -397,6 +401,7 @@
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".min_noise_yaw", 0.05);
+   easynav::declare_parameter_if_absent<bool>(*node, plugin_name + ".compute_odom_from_tf", false);
+   easynav::declare_parameter_if_absent<bool>(*node, plugin_name + ".publish_tf", publish_tf_);
++  easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".hint_fraction", hint_fraction_);
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".inflation_stddev", 0.05);
+   easynav::declare_parameter_if_absent<double>(*node, plugin_name + ".inflation_prob_min", 0.01);
+   easynav::declare_parameter_if_absent<int>(*node, plugin_name + ".correct_max_points", 1500);
+@@ -417,6 +422,7 @@
+   node->get_parameter<int>(plugin_name + ".num_particles", num_particles);
+   node->get_parameter<double>(plugin_name + ".initial_pose.x", x_init);
+   node->get_parameter<double>(plugin_name + ".initial_pose.y", y_init);
++  node->get_parameter<double>(plugin_name + ".initial_pose.z", z_init);
+   node->get_parameter<double>(plugin_name + ".initial_pose.yaw", yaw_init);
+   node->get_parameter<double>(plugin_name + ".initial_pose.std_dev_xy", std_dev_xy);
+   node->get_parameter<double>(plugin_name + ".initial_pose.std_dev_yaw", std_dev_yaw);
+@@ -433,6 +439,7 @@
+   node->get_parameter<double>(plugin_name + ".min_noise_yaw", min_noise_yaw_);
+   node->get_parameter<bool>(plugin_name + ".compute_odom_from_tf", compute_odom_from_tf_);
+   node->get_parameter<bool>(plugin_name + ".publish_tf", publish_tf_);
++  node->get_parameter<double>(plugin_name + ".hint_fraction", hint_fraction_);
+   node->get_parameter<std::string>(plugin_name + ".perception_model", perception_model);
+ 
+   node->get_parameter<double>(plugin_name + ".inflation_stddev", inflation_stddev_);
+@@ -533,7 +540,7 @@
+   for (auto & p : particles_) {
+     tf2::Quaternion q; q.setRPY(0.0, 0.0, noise_yaw(rng_));
+     p.pose.setRotation(q);
+-    p.pose.setOrigin(tf2::Vector3(noise_x(rng_), noise_y(rng_), 0.0));
++    p.pose.setOrigin(tf2::Vector3(noise_x(rng_), noise_y(rng_), z_init));
+     p.hits = 0; p.possible_hits = 0; p.weight = 1.0 / num_particles;
+   }
+ 
+@@ -595,7 +602,7 @@
+ 
+ void
+ AMCLLocalizer::reinitialize_(
+-  const geometry_msgs::msg::PoseWithCovarianceStamped & in, bool handover)
++  const geometry_msgs::msg::PoseWithCovarianceStamped & in, bool handover, double fraction)
+ {
+   if (particles_.empty()) {
+     return;
+@@ -617,7 +624,11 @@
+   }
+ 
+   last_input_time_ = msg->header.stamp;
+-  w_slow_ = w_fast_ = 0.0;  // a new belief: the likelihood averages start again
++  // A hint (fraction < 1) adds hypotheses to the belief: only the lightest particles move
++  const bool hint = fraction < 1.0;
++  if (!hint) {
++    w_slow_ = w_fast_ = 0.0;  // a new belief: the likelihood averages start again
++  }
+ 
+   // Extract pose mean (x, y, yaw) expressed in map frame
+   const auto & pose = msg->pose.pose;
+@@ -688,9 +699,19 @@
+   std::normal_distribution<double> yaw_noise(0.0, yaw_stddev);
+ 
+   const std::size_t N = particles_.size();
++  std::vector<std::size_t> which(N);
++  for (std::size_t i = 0; i < N; ++i) {
++    which[i] = i;
++  }
++  if (hint) {
++    const auto order = by_weight_(N, true);
++    const std::size_t m = std::clamp<std::size_t>(
++      static_cast<std::size_t>(std::lround(fraction * static_cast<double>(N))), 1, N);
++    which.assign(order.end() - m, order.end());
++  }
+   std::vector<std::pair<std::size_t, tf2::Transform>> poses;
+   poses.reserve(N);
+-  for (std::size_t i = 0; i < N; ++i) {
++  for (std::size_t i : which) {
+     const double z0 = standard_normal(rng_);
+     const double z1 = standard_normal(rng_);
+ 
+@@ -710,7 +731,9 @@
+ 
+     particles_[i].hits = 0;
+     particles_[i].possible_hits = 0;
+-    particles_[i].weight = 1.0 / static_cast<double>(N);
++    if (!hint) {
++      particles_[i].weight = 1.0 / static_cast<double>(N);
++    }
+   }
+ 
+   // Normalize particle weights (safety)
+@@ -740,6 +763,12 @@
+ 
+   // Prevent immediate reseed after initialization
+   last_reseed_ = get_node()->now();
++  if (hint) {
++    RCLCPP_INFO(
++      logger, "AMCLLocalizer: %zu particles drawn around the hint (%.3f, %.3f, %.3f)",
++      which.size(), mean_x, mean_y, mean_yaw);
++    return;
++  }
+ 
+   // map->basefootprint: the requested pose (the particles take it in the RT thread)
+   tf2::Quaternion q_mean;
+@@ -776,7 +805,8 @@
+   }
+   tf2::fromMsg(tf_msg.transform, odom_);
+   last_input_time_ = tf_msg.header.stamp;
+-  initialized_odom_ = true;
++  // The first odometry is where the motion is counted from (as in odom_callback)
++  if (!initialized_odom_) {last_odom_ = odom_; initialized_odom_ = true;}
+ }
+ 
+ std::optional<tf2::Quaternion> get_latest_imu_quat(const NavState & nav_state)
+@@ -809,12 +839,25 @@
+       reinitialize_(reset, true);
+     }
+   }
++  if (nav_state.has("localizer.pose_hint")) {
++    const auto & hint =
++      nav_state.get<geometry_msgs::msg::PoseWithCovarianceStamped>("localizer.pose_hint");
++    const rclcpp::Time stamp(hint.header.stamp, RCL_ROS_TIME);
++    if (stamp > last_hint_stamp_) {
++      last_hint_stamp_ = stamp;
++      reinitialize_(hint, true, std::clamp(hint_fraction_, 0.0, 0.99));
++    }
++  }
+ 
+   correct(nav_state);
+   if ((get_node()->now() - last_reseed_).seconds() > reseed_time_) {
+     reseed(); last_reseed_ = get_node()->now();
+   }
+   nav_state.set("robot_pose", get_pose());
++  nav_state.set("localizer.quality", quality_);
++  nav_state.set("localizer.accepts_hint", true);
++  nav_state.set("localizer.accepts_fit", true);
++  answer_fit_(nav_state);
+   publishParticles();
+ }
+ 
+@@ -928,14 +971,6 @@
+ }
+ 
+ // ---------- perception scoring helpers ----------
+-struct SensorBundle
+-{
+-  std::string frame_id;
+-  rclcpp::Time stamp;
+-  tf2::Transform T_bf_sensor;            // the sensor when it saw the cloud, in today's footprint
+-  pcl::PointCloud<pcl::PointXYZ> cloud;  // in sensor frame
+-};
+-
+ static inline std::string get_frame_id_from(const PointPerception & pp)
+ {
+   // Prefer pcl header frame_id; fallback to pp.frame_id if available
+@@ -1014,6 +1049,55 @@
+   return s;
+ }
+ 
++void AMCLLocalizer::answer_fit_(NavState & nav_state)
++{
++  // How well the clouds correct() last scored fit the map at each pose asked (the fraction of
++  // their hits, as the particles are scored): the hosting plugin compares poses with it
++  if (!nav_state.has("localizer.fit_poses") || fit_bundles_.empty() ||
++    !nav_state.has("map.bonxai") || !nav_state.has("map.bonxai.inflated"))
++  {
++    return;
++  }
++  const auto & req = nav_state.get<geometry_msgs::msg::PoseArray>("localizer.fit_poses");
++  const rclcpp::Time stamp(req.header.stamp, RCL_ROS_TIME);
++  if (stamp <= last_fit_stamp_) {
++    return;
++  }
++  last_fit_stamp_ = stamp;
++  // Where the robot would be now (the odometry at the last prediction) had it been at each
++  // pose when they were taken
++  tf2::Transform since = tf2::Transform::getIdentity();
++  const auto tf_info = RTTFBuffer::getInstance()->get_tf_info();
++  try {
++    const auto msg = RTTFBuffer::getInstance()->lookupTransform(
++      tf_info.robot_footprint_frame, tf2_ros::fromRclcpp(stamp), tf_info.robot_footprint_frame,
++      tf2_ros::fromRclcpp(last_input_time_), tf_info.odom_frame, tf2::durationFromSec(0.0));
++    tf2::fromMsg(msg.transform, since);
++  } catch (const tf2::TransformException &) {
++  }
++  const auto & original_map = nav_state.get_ptr<Bonxai::ProbabilisticMap>("map.bonxai");
++  const auto & inflated_map = nav_state.get_ptr<Bonxai::ProbabilisticMap>("map.bonxai.inflated");
++  std_msgs::msg::Float64MultiArray out;
++  out.data.reserve(req.poses.size() + 1);
++  out.data.push_back(stamp.seconds());
++  for (const auto & p : req.poses) {
++    tf2::Transform pose;
++    tf2::fromMsg(p, pose);
++    pose = pose * since;
++    float hits = 0.0f, possible = 0.0f;
++    for (const auto & b : fit_bundles_) {
++      if (b.cloud.empty()) {continue;}
++      const ScoreAgg s = score_particle_sensor_cloud(
++        pose, b.cloud, b.T_bf_sensor, *original_map, *inflated_map, fit_tail_skip_);
++      hits += s.hits; possible += s.possible;
++    }
++    out.data.push_back(
++      possible > 0.0f ? static_cast<double>(hits / possible) :
++      std::numeric_limits<double>::quiet_NaN());
++  }
++  nav_state.set("localizer.fit", out);
++}
++
+ // ---------- correct() ----------
+ void AMCLLocalizer::correct(NavState & nav_state)
+ {
+@@ -1121,6 +1205,9 @@
+     b.cloud.height = 1;
+   }
+ 
++  fit_bundles_ = bundles;      // for the fit queries of a hosting plugin
++  fit_tail_skip_ = TAIL_SKIP;
++
+   // Score all particles against all sensors
+   bool debug = false;
+   std::vector<double> likelihood;
+@@ -1141,7 +1228,10 @@
+     particle.possible_hits += possible;
+     if (possible > 0.0f) {likelihood.push_back(hits / possible);}
+   }
+-  if (!likelihood.empty()) {update_recovery_(best_mean_(likelihood));}
++  if (!likelihood.empty()) {
++    quality_ = best_mean_(likelihood);
++    update_recovery_(quality_);
++  }
+ 
+   // Weights update with power tau
+   for (auto & particle : particles_) {
+--- a/localizers/easynav_navmap_localizer/include/easynav_navmap_localizer/AMCLLocalizer.hpp	2026-11-11 19:55:17.920310124 +0100
++++ b/localizers/easynav_navmap_localizer/include/easynav_navmap_localizer/AMCLLocalizer.hpp	2026-11-11 19:55:18.068309833 +0100
+@@ -32,6 +32,8 @@
+ #include "geometry_msgs/msg/pose_array.hpp"
+ #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+ #include "nav_msgs/msg/odometry.hpp"
++#include "pcl/point_cloud.h"
++#include "pcl/point_types.h"
+ #include "tf2/LinearMath/Transform.hpp"
+ #include "tf2_ros/transform_broadcaster.hpp"
+ #include "navmap_core/NavMap.hpp"
+@@ -55,6 +57,16 @@
+   double odom_scale = 1.0;    ///< Scale of the odometry's translation for it (< 1: slipping)
+ };
+ 
++/// \brief A sensor's cloud as correct() scores it: filtered, in the sensor frame, with the
++/// sensor where it was when it took the cloud, in today's footprint.
++struct SensorBundle
++{
++  std::string frame_id;
++  rclcpp::Time stamp;
++  tf2::Transform T_bf_sensor;
++  pcl::PointCloud<pcl::PointXYZ> cloud;
++};
++
+ /// \brief A localization method implementing a simplified AMCL (Adaptive Monte Carlo Localization)
+ /// approach.
+ class AMCLLocalizer : public LocalizerMethodBase
+@@ -186,7 +198,9 @@
+ 
+   /// Spreads the particles around @p msg. With @p handover, their poses go to the RT thread
+   /// (see pending_); without it they are written here, only valid while neither thread runs.
+-  void reinitialize_(const geometry_msgs::msg::PoseWithCovarianceStamped & msg, bool handover);
++  void reinitialize_(
++    const geometry_msgs::msg::PoseWithCovarianceStamped & msg, bool handover,
++    double fraction = 1.0);
+ 
+   /// @brief Starts from the last known pose after a reconfiguration
+   /// ("initial_pose.use_last_known").
+@@ -202,6 +216,25 @@
+   /// @brief Stamp of the last pose taken from the NavState key "localizer.reset_pose".
+   rclcpp::Time last_reset_stamp_ {0, 0, RCL_ROS_TIME};
+ 
++  /// @brief Hints from a hosting plugin (NavState key "localizer.pose_hint"): this fraction of
++  /// the particles, the lightest, are drawn around the pose ("hint_fraction").
++  double hint_fraction_ {0.3};
++  rclcpp::Time last_hint_stamp_ {0, 0, RCL_ROS_TIME};
++
++  /// @brief How well the scan fits the map at the best particles (fraction of hits, last
++  /// correction), published as the NavState key "localizer.quality".
++  double quality_ {std::numeric_limits<double>::quiet_NaN()};
++
++  /// @brief Fit queries from a hosting plugin: the NavState key "localizer.fit_poses"
++  /// (geometry_msgs/PoseArray, stamped when the poses were taken) is answered in
++  /// "localizer.fit" (std_msgs/Float64MultiArray: the request's stamp, then the fraction of the
++  /// last scored clouds' hits at each pose, moved by the odometry since the stamp), with the
++  /// clouds correct() last scored.
++  std::vector<SensorBundle> fit_bundles_;
++  int fit_tail_skip_ {-1};
++  rclcpp::Time last_fit_stamp_ {0, 0, RCL_ROS_TIME};
++  void answer_fit_(NavState & nav_state);
++
+   /**
+    * @brief Update odom from TFs instead of a odom topic
+    *
+--- a/localizers/easynav_fusion_localizer/src/easynav_fusion_localizer/FusionLocalizer.cpp	2026-11-11 19:55:17.920310124 +0100
++++ b/localizers/easynav_fusion_localizer/src/easynav_fusion_localizer/FusionLocalizer.cpp	2026-11-11 19:55:18.006309955 +0100
+@@ -23,6 +23,7 @@
+ #include "easynav_sensors/types/IMUPerception.hpp"
+ #include "easynav_sensors/types/GNSSPerception.hpp"
+ #include "navmap_core/NavMap.hpp"
++#include "pluginlib/class_loader.hpp"
+ #include "sensor_msgs/msg/nav_sat_status.hpp"
+ 
+ #include <GeographicLib/UTMUPS.hpp>
+@@ -87,7 +88,22 @@
+       }
+     }
+ 
+-    if (!has_global_filter_ && !has_local_filter_) {
++    // The global stage may be another localizer plugin instead of the UKF
++    std::string global_plugin;
++    easynav::declare_parameter_if_absent(*node, global_prefix + "plugin", global_plugin);
++    node->get_parameter(global_prefix + "plugin", global_plugin);
++    if (!global_plugin.empty()) {
++      // Never destroyed: plugin libraries register NavState printers that must stay loaded
++      static auto * loader = new pluginlib::ClassLoader<LocalizerMethodBase>(
++        "easynav_core", "easynav::LocalizerMethodBase");
++      global_stage_ = loader->createSharedInstance(global_plugin);
++      global_stage_->initialize(node, plugin_name + ".global_filter");
++      has_global_filter_ = false;
++      RCLCPP_INFO(
++        localizer_node->get_logger(), "Global stage: %s", global_plugin.c_str());
++    }
++
++    if (!has_global_filter_ && !has_local_filter_ && !global_stage_) {
+       RCLCPP_FATAL(
+         localizer_node->get_logger(),
+         "No parameters found for either '%s' or '%s'. "
+@@ -316,10 +332,17 @@
+       nav_state.set("robot_pose_local", local_odom);
+     }
+   }
++
++  if (global_stage_) {
++    global_stage_->internal_update_rt(nav_state, true);
++  }
+ }
+ 
+ void FusionLocalizer::update([[maybe_unused]] NavState & nav_state)
+ {
++  if (global_stage_) {
++    global_stage_->internal_update(nav_state);
++  }
+ }
+ 
+ void FusionLocalizer::place_on_terrain(nav_msgs::msg::Odometry & odom)
+--- a/localizers/easynav_fusion_localizer/include/easynav_fusion_localizer/FusionLocalizer.hpp	2026-11-11 19:55:17.920310124 +0100
++++ b/localizers/easynav_fusion_localizer/include/easynav_fusion_localizer/FusionLocalizer.hpp	2026-11-11 19:55:17.972310022 +0100
+@@ -112,6 +112,10 @@
+ private:
+   std::unique_ptr<robot_localization::UkfWrapper> ukf_local_{nullptr};
+   std::unique_ptr<robot_localization::UkfWrapper> ukf_global_{nullptr};
++  /// A localizer plugin as the global stage instead of the UKF ("global_filter.plugin"), with
++  /// its parameters under "<name>.global_filter": it gets the NavState after the local filter
++  /// ("robot_pose_local") and publishes "robot_pose" and map -> odom itself.
++  std::shared_ptr<LocalizerMethodBase> global_stage_;
+ 
+   bool has_global_filter_{false};
+   bool has_local_filter_{false};

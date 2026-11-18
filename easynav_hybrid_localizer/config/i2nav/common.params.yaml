@@ -1,0 +1,75 @@
+# Common EasyNav configuration to replay the i2Nav-Robot sequences (AgileX Ranger MINI3, Wuhan
+# University campus) converted to ROS2 by datasets/i2nav_tools/i2nav_to_ros2.py. Used instead of
+# ../common.params.yaml (launch with dataset:=<sequence>); the maps are set by <sequence>.params.yaml.
+
+controller_node:
+  ros__parameters:
+    use_sim_time: true
+    controller_types: [dummy]
+    dummy:
+      rt_freq: 30.0
+      plugin: easynav_controller/DummyController
+
+planner_node:
+  ros__parameters:
+    use_sim_time: true
+    planner_types: [dummy]
+    dummy:
+      freq: 1.0
+      plugin: easynav_planner/DummyPlanner
+
+maps_manager_node:
+  ros__parameters:
+    use_sim_time: true
+    map_types: [bonxai, navmap]
+    bonxai:
+      freq: 1.0
+      plugin: easynav_bonxai_maps_manager/BonxaiMapsManager
+      package: easynav_hybrid_localizer
+      resolution: 0.2
+    navmap:
+      freq: 1.0
+      plugin: easynav_navmap_maps_manager/NavMapMapsManager
+      package: easynav_hybrid_localizer
+
+sensors_node:
+  ros__parameters:
+    use_sim_time: true
+    forget_time: 1.5       # GNSS at 1 Hz
+    sensors: [laser, imu, gps]
+    perception_default_frame: odom
+    laser:
+      # Livox Mid360 (360 deg, -7 to 52 deg vertical), as PointCloud2
+      topic: /points
+      type: sensor_msgs/msg/PointCloud2
+    imu:
+      # ADIS16465 in FLU; its orientation's yaw is already integrated from the gyro only
+      topic: /imu/data
+      type: sensor_msgs/msg/Imu
+    gps:
+      # u-blox F9P, single point positioning (the OEM719 RTK is /gps/rtk/fix: set
+      # COND_PARAMS="gnss.input:=/gps/rtk/fix" to use it). Restamped by sensor_conditioner
+      # with its reception time, which here is its own stamp (the clocks are synchronized).
+      topic: /gps/fix_restamped
+      type: sensor_msgs/msg/NavSatFix
+      group: gnss
+
+recovery_node:
+  ros__parameters:
+    use_sim_time: true
+    recovery_manager:
+      plugin: easynav_recovery/DummyRecoveryManager
+
+system_node:
+  ros__parameters:
+    use_sim_time: true
+    use_real_time: false
+    rt_freq: 50.0
+    freq: 10.0
+    robot_geometry:
+      radius: 0.5
+      inscribed_radius: 0.4
+      height: 1.3
+    position_tolerance: 0.3
+    height_tolerance: 0.5
+    angle_tolerance: 0.15

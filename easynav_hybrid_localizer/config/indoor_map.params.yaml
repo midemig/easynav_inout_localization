@@ -1,0 +1,6 @@
+# Scenario: the 3D map (Bonxai, for the AMCL) only covers what the mapping run saw from indoors
+# (GNSS sigma > 4 m); the NavMap surface still covers the whole route.
+maps_manager_node:
+  ros__parameters:
+    bonxai:
+      bonxai_path_file: maps/urjc_indoor_bonxai.pcd

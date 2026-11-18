@@ -1,0 +1,67 @@
+# SourceArbiter as the global stage of a FusionLocalizer (URJC Summit XL): the local filter (wheel
+# odometry + gyro, odom frame) gives the odometry the arbiter predicts with; the global stage,
+# instead of the UKF, is the arbiter, with its parameters under fusion.global_filter (the same as
+# under arbiter in arbiter.params.yaml; what is not set takes its default). Load amcl.params.yaml
+# before this file.
+localizer_node:
+  ros__parameters:
+    use_sim_time: true
+    localizer_types: [fusion]
+    amcl:
+      publish_tf: false
+    fusion:
+      rt_freq: 50.0
+      freq: 10.0
+      plugin: easynav_fusion_localizer/FusionLocalizer
+      latitude_origin: 40.283343289
+      longitude_origin: -3.821468284
+      local_filter:
+        two_d_mode: true
+        publish_tf: false          # the robot's driver already publishes odom -> base_footprint
+        map_frame: map
+        odom_frame: odom
+        base_link_frame: base_footprint
+        world_frame: odom
+        dynamic_process_noise_covariance: true
+        odom0: /robotnik_base_control/odom
+        odom0_config: [false, false, false,
+                       false, false, false,
+                       true,  true,  false,
+                       false, false, false,
+                       false, false, false]
+        odom0_differential: false
+        imu0: /imu/data
+        imu0_config: [false, false, false,
+                      false, false, false,
+                      false, false, false,
+                      false, false, true,
+                      false, false, false]
+        imu0_differential: false
+        imu0_remove_gravitational_acceleration: true
+      global_filter:
+        plugin: easynav_source_arbiter/SourceArbiter
+        rt_freq: 50.0
+        freq: 10.0
+        odometry:
+          source: tf               # tf (odom -> base_footprint) or local_filter (the local
+                                   # filter's estimate; drifted 13 % of the distance with this
+                                   # local filter configuration on URJC prueba_00)
+        heading: imu
+        sources: [amcl, gnss]
+        amcl:
+          input: algorithm
+          plugin: easynav_navmap_localizer/AMCLLocalizer
+          anchor: true
+          sensor: lidar
+          quality_min: 0.3
+          quality_good: 0.6
+        gnss:
+          input: navstate
+          group: gnss
+          bias: true
+          has_yaw: false
+          sensor: gnss
+          lever: [-0.240, 0.095]
+          max_age: 2.0
+          min_sigma: 0.03
+          max_sigma: 4.0

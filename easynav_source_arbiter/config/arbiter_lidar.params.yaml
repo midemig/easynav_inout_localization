@@ -1,0 +1,15 @@
+# Adds the light LiDAR odometry (easynav_hybrid_localizer/scripts/lidar_odometry.py, /lidar_odom)
+# as a relative source: a corner of the hat (it makes the odometry's noise estimable) and a check of
+# the odometry (slips). fuse: true also corrects the filter with it (not in degenerate places:
+# long smooth corridors, empty open areas). Load after arbiter.params.yaml.
+localizer_node:
+  ros__parameters:
+    arbiter:
+      sources: [amcl, gnss, lidar]
+      lidar:
+        input: topic
+        topic: /lidar_odom
+        message: odometry
+        absolute: false
+        sensor: lidar               # the same LiDAR as AMCL: they never vouch for each other
+        fuse: false

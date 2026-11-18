@@ -1,0 +1,74 @@
+# Common EasyNav configuration to replay the Summit XL bags of the two-floor URJC building
+# (prueba_00, prueba_03): only the sensors, the maps and the localizer do real work.
+
+controller_node:
+  ros__parameters:
+    use_sim_time: true
+    controller_types: [dummy]
+    dummy:
+      rt_freq: 30.0
+      plugin: easynav_controller/DummyController
+
+planner_node:
+  ros__parameters:
+    use_sim_time: true
+    planner_types: [dummy]
+    dummy:
+      freq: 1.0
+      plugin: easynav_planner/DummyPlanner
+
+maps_manager_node:
+  ros__parameters:
+    use_sim_time: true
+    map_types: [bonxai, navmap]
+    bonxai:
+      freq: 1.0
+      plugin: easynav_bonxai_maps_manager/BonxaiMapsManager
+      package: easynav_hybrid_localizer
+      # Occupied 0.2 m voxels of the mapping run (prueba_03), free-space carving only
+      bonxai_path_file: maps/urjc_two_floors_bonxai.pcd
+      resolution: 0.2
+    navmap:
+      freq: 1.0
+      plugin: easynav_navmap_maps_manager/NavMapMapsManager
+      package: easynav_hybrid_localizer
+      # Multi-level NavMap of the mapping run (from_points with viewpoints, 0.3 m cells)
+      navmap_path_file: maps/urjc_two_floors.navmap
+
+sensors_node:
+  ros__parameters:
+    use_sim_time: true
+    forget_time: 1.5       # GNSS at 1 Hz
+    sensors: [laser, imu, gps]
+    perception_default_frame: odom
+    laser:
+      topic: /front_laser/points
+      type: sensor_msgs/msg/PointCloud2
+    imu:
+      topic: /imu/data
+      type: sensor_msgs/msg/Imu
+    gps:
+      # Restamped with its reception time by sensor_conditioner (the receiver's clock is 93 s off)
+      topic: /gps/fix_restamped
+      type: sensor_msgs/msg/NavSatFix
+      group: gnss       # FusionLocalizer reads the GNSS group
+
+recovery_node:
+  ros__parameters:
+    use_sim_time: true
+    recovery_manager:
+      plugin: easynav_recovery/DummyRecoveryManager
+
+system_node:
+  ros__parameters:
+    use_sim_time: true
+    use_real_time: false
+    rt_freq: 50.0
+    freq: 10.0
+    robot_geometry:
+      radius: 0.7
+      inscribed_radius: 0.7
+      height: 1.0
+    position_tolerance: 0.3
+    height_tolerance: 0.5
+    angle_tolerance: 0.15

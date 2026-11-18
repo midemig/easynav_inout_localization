@@ -1,0 +1,8 @@
+# FusionLocalizer started without the last known pose: on a reconfiguration it applies it as soon
+# as its filter has any output, before the first fix, and moves its GNSS frame by the robot's
+# distance to the map origin (see the report).
+localizer_node:
+  ros__parameters:
+    fusion:
+      initial_pose:
+        use_last_known: false

@@ -1,0 +1,9 @@
+# Scenario: the whole URJC campus map (two_floors mapping run prueba_03 + the GPS sequences of
+# 2026-11-13: the building north of two_floors and the streets around both), for the gps_inout_*
+# bags. Built by $H/analysis/make_campus_map.py + navmap_from_viewpoints.
+maps_manager_node:
+  ros__parameters:
+    bonxai:
+      bonxai_path_file: maps/urjc_campus_bonxai.pcd
+    navmap:
+      navmap_path_file: maps/urjc_campus.navmap

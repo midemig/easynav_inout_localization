@@ -1,0 +1,47 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>easynav_source_arbiter</name>
+  <version>0.1.0</version>
+  <description>
+    Easy Navigation: evaluator, selector and fuser of localization sources. Any number of
+    localizers (hosted EasyNav localizer plugins, NavState sensors such as a GNSS, ROS topics such
+    as a UWB system or a LiDAR odometry) run at the same time; their covariances are checked with
+    an N-cornered hat on their increments, their faults isolated, the biases of the biased ones
+    estimated against the unbiased ones, and the result fused and published as map -> odom.
+  </description>
+  <maintainer email="miguelangel.demiguel@urjc.es">Miguel Ángel de Miguel</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>easynav_bonxai_maps_manager</depend>
+  <depend>easynav_common</depend>
+  <depend>easynav_core</depend>
+  <depend>easynav_localizer</depend>
+  <depend>easynav_sensors</depend>
+  <depend>eigen</depend>
+  <depend>geographiclib</depend>
+  <depend>geometry_msgs</depend>
+  <depend>diagnostic_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>navmap_core</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <depend>tf2_ros</depend>
+  <exec_depend>easynav_navmap_localizer</exec_depend>
+  <exec_depend>easynav_fusion_localizer</exec_depend>
+
+  <exec_depend>easynav_hybrid_localizer</exec_depend>
+  <exec_depend>easynav_system</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

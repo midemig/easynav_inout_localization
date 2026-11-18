@@ -1,0 +1,25 @@
+# Adds a UWB system (geometry_msgs/PoseWithCovarianceStamped on /uwb/pose, map frame, the tag's
+# position) as a biased absolute source: its permanent bias (the anchors' survey against the map)
+# and its NLOS multipath are estimated against AMCL. inout_sim emulates one (uwb_emulator). Load
+# after arbiter.params.yaml.
+localizer_node:
+  ros__parameters:
+    arbiter:
+      sources: [amcl, gnss, uwb]
+      uwb:
+        input: topic
+        topic: /uwb/pose
+        message: pose
+        bias: true
+        has_yaw: false
+        sensor: uwb
+        lever: [0.0, 0.0]
+        max_age: 0.5
+        min_sigma: 0.03
+        max_sigma: 1.0
+        bias_sigma: 0.3
+        bias_drift: 1.0e-6
+        multipath_sigma: 0.3
+        multipath_tau: 10.0
+      epoch:
+        clock: gnss

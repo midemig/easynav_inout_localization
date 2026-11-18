@@ -1,0 +1,6 @@
+# i2Nav-Robot datasets: the F9P antenna's offset. Load after arbiter.params.yaml.
+localizer_node:
+  ros__parameters:
+    arbiter:
+      gnss:
+        lever: [0.0, 0.07]

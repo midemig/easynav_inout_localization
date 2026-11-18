@@ -1,0 +1,8 @@
+# Test: the localization (TchLocalizer's filter and AMCL) is kidnapped kidnap_at s after the
+# start, by kidnap_offset (dx, dy, dyaw); the sensors are not. Load after tch.params.yaml.
+localizer_node:
+  ros__parameters:
+    tch:
+      test:
+        kidnap_at: 330.0
+        kidnap_offset: [8.0, -5.0, 0.3]

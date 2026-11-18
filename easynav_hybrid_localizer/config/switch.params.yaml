@@ -1,0 +1,85 @@
+# Localizer switching with EasyNav's recovery system: AMCL indoors, FusionLocalizer under open sky.
+# LocalizationSourceEvaluator diagnoses when the localizer in use does not suit the GNSS conditions,
+# LocalizerSwitchMitigation asks for the other one, and SwitchingRecoveryManager reconfigures
+# EasyNav with it (localizer_node's localizer_types): every node restarts and the new localizer
+# starts from the last known pose. Both localizers are configured as in amcl/fusion.params.yaml.
+localizer_node:
+  ros__parameters:
+    use_sim_time: true
+    localizer_types: [amcl]
+    amcl:
+      rt_freq: 50.0
+      freq: 5.0
+      reseed_freq: 1.0
+      plugin: easynav_navmap_localizer/AMCLLocalizer
+      num_particles: 200
+      compute_odom_from_tf: true
+      downsampled_cloud_size: 0.2
+      correct_max_points: 1500
+      inflation_stddev: 0.1
+      min_point_height: 0.3
+      odom_slip_fraction: 0.05
+      noise_translation: 0.05
+      noise_rotation: 0.1
+      noise_translation_to_rotation: 0.02
+      min_noise_xy: 0.05
+      min_noise_yaw: 0.03
+      initial_pose: {x: -1.147, y: 13.323, yaw: -1.588, std_dev_xy: 0.2, std_dev_yaw: 0.05}
+    fusion:
+      rt_freq: 50.0
+      freq: 5.0
+      plugin: easynav_fusion_localizer/FusionLocalizer
+      latitude_origin: 40.283343289
+      longitude_origin: -3.821468284
+      altitude_origin: 737.3
+      local_filter:
+        two_d_mode: true
+        publish_tf: false
+        map_frame: map
+        odom_frame: odom
+        base_link_frame: base_footprint
+        world_frame: odom
+        dynamic_process_noise_covariance: true
+        odom0: /robotnik_base_control/odom
+        odom0_config: [false, false, false, false, false, false, true, true, false, false, false, false,
+          false, false, false]
+        odom0_differential: false
+        imu0: /imu/data
+        imu0_config: [false, false, false, false, false, false, false, false, false, false, false, true,
+          false, false, false]
+        imu0_differential: false
+        imu0_remove_gravitational_acceleration: true
+      global_filter:
+        two_d_mode: true
+        publish_tf: true
+        map_frame: map
+        odom_frame: odom
+        base_link_frame: base_footprint
+        world_frame: map
+        transform_timeout: 0.1
+        dynamic_process_noise_covariance: true
+        gps0: /gps/fix_restamped
+        gps0_config: [true, true, false, false, false, false, false, false, false, false, false, false,
+          false, false, false]
+        gps0_differential: false
+        odom0: /robotnik_base_control/odom
+        odom0_config: [false, false, false, false, false, false, true, true, false, false, false, false,
+          false, false, false]
+        odom0_differential: false
+        imu0: /imu/data
+        imu0_config: [false, false, false, false, false, false, false, false, false, false, false, true,
+          false, false, false]
+        imu0_differential: false
+        imu0_remove_gravitational_acceleration: true
+        initial_estimate_covariance: [5.0, 5.0, 1e-3, 1e-3, 1e-3, 1.0, 0.5, 0.5, 1e-3, 1e-3, 1e-3, 0.1,
+          0.1, 0.1, 0.1]
+recovery_node:
+  ros__parameters:
+    use_sim_time: true
+    recovery_manager:
+      plugin: easynav_hybrid_localizer/SwitchingRecoveryManager
+      evaluator_types: [localization_source]
+      localization_source: {plugin: easynav_hybrid_localizer/LocalizationSourceEvaluator, freq: 2.0, map_localizer: amcl,
+        gnss_localizer: fusion, sigma_good: 2.5, sigma_bad: 5.0, time_on: 5.0, time_off: 3.0, max_age: 3.0}
+      mitigation_types: [localizer_switch]
+      localizer_switch: {plugin: easynav_hybrid_localizer/LocalizerSwitchMitigation, priority: 10}

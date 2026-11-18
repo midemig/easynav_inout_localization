@@ -1,0 +1,57 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>easynav_hybrid_localizer</name>
+  <version>0.1.0</version>
+  <description>
+    Easy Navigation: indoor/outdoor localization. A localizer plugin that runs a map-based localizer
+    (NavMap AMCL) and a GNSS fusion localizer (FusionLocalizer) in parallel, judges which one to
+    trust and blends their estimates with smooth transitions; tools to build the maps of a mapping
+    run and to condition the robot's sensor data.
+  </description>
+  <maintainer email="miguelangel.demiguel@urjc.es">Miguel Ángel de Miguel</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>easynav_bonxai_maps_manager</depend>
+  <depend>easynav_common</depend>
+  <depend>easynav_core</depend>
+  <depend>easynav_diagnostic_recovery</depend>
+  <depend>easynav_localizer</depend>
+  <depend>easynav_sensors</depend>
+  <depend>eigen</depend>
+  <depend>geometry_msgs</depend>
+  <depend>libpcl-all-dev</depend>
+  <depend>nav_msgs</depend>
+  <depend>navmap_core</depend>
+  <depend>navmap_ros</depend>
+  <depend>navmap_ros_interfaces</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>sensor_msgs</depend>
+  <depend>diagnostic_msgs</depend>
+  <depend>geographiclib</depend>
+  <depend>lifecycle_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <depend>tf2_ros</depend>
+
+  <exec_depend>easynav_fusion_localizer</exec_depend>
+  <exec_depend>easynav_navmap_localizer</exec_depend>
+  <exec_depend>easynav_navmap_maps_manager</exec_depend>
+  <exec_depend>easynav_system</exec_depend>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros2bag</exec_depend>
+  <exec_depend>rosbag2_storage_default_plugins</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

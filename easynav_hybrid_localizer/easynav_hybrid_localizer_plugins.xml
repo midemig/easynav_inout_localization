@@ -1,0 +1,26 @@
+<class_libraries>
+  <library path="easynav_hybrid_localizer">
+    <class name="easynav_hybrid_localizer/HybridLocalizer" type="easynav::HybridLocalizer" base_class_type="easynav::LocalizerMethodBase">
+      <description>
+      Indoor/outdoor localizer: runs a map-based localizer (NavMap AMCL) and a GNSS fusion
+      localizer (FusionLocalizer) in parallel, judges their health and blends them with smooth
+      transitions.
+      </description>
+    </class>
+    <class name="easynav_hybrid_localizer/TchLocalizer" type="easynav::TchLocalizer" base_class_type="easynav::LocalizerMethodBase">
+      <description>
+      Indoor/outdoor localizer: one filter (pose, odometry scale, GNSS bias) fuses the odometry, a
+      hosted map localizer (NavMap AMCL) and the raw GNSS fixes; their noise is learnt and their
+      consistency checked from their position increments (Three-Cornered Hat).
+      </description>
+    </class>
+  </library>
+  <library path="easynav_localizer_switching">
+    <class name="easynav_hybrid_localizer/SwitchingRecoveryManager" type="easynav::SwitchingRecoveryManager" base_class_type="easynav::RecoveryManagerBase">
+      <description>
+      DiagnosticRecoveryManager that also switches the localizer plugin through EasyNav's run-time
+      reconfiguration when LocalizerSwitchMitigation asks for it.
+      </description>
+    </class>
+  </library>
+</class_libraries>

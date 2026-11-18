@@ -1,0 +1,14 @@
+# FusionPortable V2, legged robot (Unitree A1) sequences: Ouster OS1-128, STIM300 IMU (body_imu),
+# Unitree leg odometry and IMU. No GNSS on this platform. Frames from the bag's /tf_static (root
+# ouster00); body_imu -> base_link is identity (the ground truth is assumed to be body_imu's).
+topics:
+  /os_cloud_node/points: {out: /points, frame: ouster00}
+  /stim300/imu/data_raw: {out: /imu/data, frame: body_imu}
+  /unitree/body_odom: {out: /odom}
+  /unitree/imu/data_raw: {out: /unitree/imu}
+  /unitree/joint_state: {out: /unitree/joint_state}
+static_tf:
+  - {parent: ouster00, child: frame_cam00, matrix: [[0.002338, 0.00448, 0.999987, 0.0488], [-0.999855, 0.016905, 0.002262, 0.0872], [-0.016894, -0.999847, 0.004519, -0.0507]]}
+  - {parent: frame_cam00, child: body_imu, matrix: [[-0.006033, -0.999861, -0.015568, 0.069308], [0.000905, 0.015563, -0.999878, -0.019229], [0.999981, -0.006046, 0.000811, -0.084857]]}
+  - {parent: body_imu, child: 3dm_imu, matrix: [[-0.999948, 0.009071, -0.004645, -0.10223], [0.009112, 0.999919, -0.008917, 0.006379], [0.004563, -0.008959, -0.999949, -0.073965]]}
+  - {parent: body_imu, child: base_link, matrix: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]}

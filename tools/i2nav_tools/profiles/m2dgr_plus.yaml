@@ -1,0 +1,13 @@
+# M2DGR-plus (SJTU, RoboSense 16-beam, wheel odometry, u-blox F9P with raw measurements).
+# The robot's own /tf (odom_combined -> base_footprint and its sensor frames) is kept as it is.
+topics:
+  /rslidar_points: {out: /points}
+  /scan: {out: /scan}
+  /imu: {out: /imu/data}
+  /odom: {out: /odom}
+  /tf: {out: /tf}
+  /ublox_driver/receiver_lla: {out: /gps/fix}
+  /ublox_driver/receiver_pvt: {out: /ublox_driver/receiver_pvt}   # h_acc, num_sv, p_dop
+  /ublox_driver/range_meas: {out: /ublox_driver/range_meas}       # per satellite: psr, CN0
+  /ublox_driver/ephem: {out: /ublox_driver/ephem}
+  /ublox_driver/iono_params: {out: /ublox_driver/iono_params}

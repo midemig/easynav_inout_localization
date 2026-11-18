@@ -1,0 +1,12 @@
+# INOUT simulation, world campus (src/inout_sim/inout_sim/world_gen.py): maps built from a recorded run
+# with the ground truth (src/inout_sim/scripts/prepare_sim_run.py --maps), GNSS frame origin (the
+# world's origin, URJC) and initial pose (the route's start).
+maps_manager_node:
+  ros__parameters:
+    bonxai: {bonxai_path_file: maps/sim/campus_bonxai.pcd}
+    navmap: {navmap_path_file: maps/sim/campus.navmap}
+localizer_node:
+  ros__parameters:
+    amcl:
+      initial_pose: {x: -47.0, y: -3.5, yaw: 0.0, std_dev_xy: 0.2, std_dev_yaw: 0.05}
+    fusion: {latitude_origin: 40.2833433, longitude_origin: -3.8214683, altitude_origin: 737.3}

@@ -1,0 +1,9 @@
+# Python packages without a rosdep key (pip install -r requirements.txt): the light LiDAR odometry
+# (easynav_hybrid_localizer/scripts/lidar_odometry.py) and the analysis / ground-truth tools (tools/)
+small_gicp
+rosbags
+pyproj
+numpy
+scipy
+matplotlib
+pyyaml

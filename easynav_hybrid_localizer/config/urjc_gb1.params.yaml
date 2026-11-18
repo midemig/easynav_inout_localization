@@ -1,0 +1,6 @@
+# URJC gps_inout_bridge_1 (outdoors: under a bridge, a short indoor stretch, streets, a covered passage), 2026-11-13: initial pose (the reference trajectory's first pose,
+# $H/analysis/posegraph_north.py; the height picks the level)
+localizer_node:
+  ros__parameters:
+    amcl:
+      initial_pose: {x: -38.388, y: 88.151, z: 6.42, yaw: 0.3274}

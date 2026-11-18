@@ -1,0 +1,13 @@
+<class_libraries>
+  <library path="easynav_source_arbiter">
+    <class name="easynav_source_arbiter/SourceArbiter" type="easynav::SourceArbiter" base_class_type="easynav::LocalizerMethodBase">
+      <description>
+      Evaluator, selector and fuser of localization sources: hosted localizer plugins (AMCL...),
+      NavState sensors (GNSS), ROS topics (UWB, LiDAR odometry...). Their covariances are checked
+      with an N-cornered hat on their increments, their faults isolated, the biased ones' biases
+      estimated against the anchors; publishes map -> odom. On its own, or as the global stage of
+      a FusionLocalizer (global_filter.plugin).
+      </description>
+    </class>
+  </library>
+</class_libraries>

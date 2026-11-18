@@ -1,0 +1,6 @@
+# URJC two_floors prueba_01 (upper floor -> outdoors -> lower floor): initial pose (the LiDAR
+# reference trajectory's first pose; the height picks the upper floor)
+localizer_node:
+  ros__parameters:
+    amcl:
+      initial_pose: {x: -1.260, y: 12.831, z: 4.32, yaw: -1.6326}

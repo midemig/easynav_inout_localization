@@ -1,0 +1,124 @@
+# SourceArbiter as the node's localizer: evaluates, selects and fuses the localization sources
+# listed in "sources", on top of the odometry (odom -> base_footprint, with the IMU's turns if
+# heading is imu). Here the most common case: the NavMap AMCL (hosted: load amcl.params.yaml before
+# this file) as the anchor and the raw GNSS fixes (NavState group gnss) as a biased source.
+# The GNSS frame origin: <source>.latitude_origin / longitude_origin, else fusion.latitude_origin /
+# longitude_origin (as the datasets' files give it). See src/easynav_source_arbiter/README.md.
+#
+# Per source:
+#   input: algorithm (a hosted localizer plugin: plugin), navstate (a NavState group: group), or
+#     topic (topic, message: odometry | pose)
+#   absolute (a pose in the map frame) or not (an odometry); anchor (absolute, unbiased: defines
+#     the map frame); bias (absolute, biased: a permanent bias, bias_sigma (m) / bias_drift
+#     (m^2/s), and a multipath one, multipath_sigma (m) / multipath_tau (s)); has_yaw; fuse
+#     (relative: also corrects the filter); sensor (sources on the same sensor never vouch for each
+#     other); lever (measured point in base_footprint, m); min_sigma / min_yaw_sigma (smallest
+#     deviation); max_age (oldest usable estimate, s)
+#   health (biased sources): used only with its reported deviation under max_sigma (back under
+#     health.hysteresis * max_sigma), its own quality over quality_min, and its recent increment
+#     scatter under jitter_max times its usual; anchors: quality_good, the quality at which an
+#     excluded, converged anchor re-anchors the filter on its own (-1: never)
+localizer_node:
+  ros__parameters:
+    use_sim_time: true
+    localizer_types: [arbiter]
+    amcl:
+      publish_tf: false             # only the arbiter publishes map -> odom
+    fusion:
+      latitude_origin: 40.283343289 # the GNSS frame origin (URJC; the datasets' files set theirs)
+      longitude_origin: -3.821468284
+    arbiter:
+      rt_freq: 50.0
+      freq: 10.0
+      plugin: easynav_source_arbiter/SourceArbiter
+      heading: imu                  # turns from the IMU's yaw (imu) or the odometry's (odom)
+      dead_reckoning_max_time: 30.0 # without any absolute source in use: WARN after 5 s, ERROR after this
+      sources: [amcl, gnss]
+      amcl:
+        input: algorithm
+        plugin: easynav_navmap_localizer/AMCLLocalizer
+        anchor: true
+        sensor: lidar
+        min_sigma: 0.05
+        min_yaw_sigma: 0.02
+        quality_min: 0.3            # its scan's fraction of hits at its best particles: not used
+                                    # under this (lost: 0.05-0.2 in URJC; fine: 0.55-0.8)
+        quality_good: 0.6           # excluded and converged, it re-anchors the filter at this
+      gnss:
+        input: navstate
+        group: gnss
+        bias: true
+        has_yaw: false
+        sensor: gnss
+        lever: [-0.240, 0.095]      # base_footprint -> gps_link (URJC Summit XL)
+        max_age: 2.0
+        min_sigma: 0.03
+        max_sigma: 4.0              # reported deviation (m) over which it is not used (back under 2.5)
+        bias_sigma: 2.0             # permanent (atmosphere): how far off a receiver may start (m)
+        bias_drift: 1.0e-5          # m^2/s
+        multipath_sigma: 1.5        # m
+        multipath_tau: 60.0         # s
+      epoch:
+        clock: ""                   # source whose new estimates make the epochs ("": the first biased)
+        period: 1.0                 # s, without them
+      odometry:                     # the noise model is the hat's prior (keep it pessimistic)
+        long_var: 4.0e-4            # m^2 per metre travelled, along the motion
+        lat_var: 1.0e-4             # and across
+        rotation_var: 1.0e-4        # rad^2 per radian turned (a gyro; 2.5e-3 for wheel yaw)
+        heading_drift_var: 1.0e-5   # rad^2 per second
+        scale_sigma: 0.03           # distance scale error (a state)
+        scale_warmup: 20.0          # learnt only after these metres from the start or a re-seed
+        prior_weight: 5.0
+      initial_pose:
+        sigma: 0.5
+        yaw_sigma: 0.1
+      hat:
+        min_motion: 0.15            # m in an epoch for its increments to count
+        window: 30                  # increments (forgetting horizon)
+        slow_window: 300            # increments of the usual scatter (health)
+        min_samples: 10
+        min_increment_sigma: 0.03
+        min_increment_yaw_sigma: 0.01
+      health:
+        hysteresis: 0.625
+      bias:
+        track_without_anchor: true  # without an anchor, a bias follows what its source moves
+                                    # beyond the odometry (false: held)
+      supervision:
+        slide_lag: 10.0             # anchors against the odometry also over this lag (s)
+        gate2: 9.21
+        gate3: 11.34
+        gate2_readmit: 5.99
+        gate3_readmit: 7.81
+        fail_window: 5
+        fail_count: 3
+        ok_count: 3
+        max_gap: 5.0
+      seed:                         # an excluded anchor, while a biased source holds the filter
+        max_sigma: 3.0              # or no source has for timeout s: a hint (or a reset) at the
+        period: 10.0                # filter's pose, at most every period s; a reset is watched
+        timeout: 15.0               # until it converges within converged_sigma m and passes
+        converged_sigma: 0.5        # ok_count epochs, else dropped after timeout s
+        inflation: 2.0
+      kidnap:                       # a healthy biased source rejected only in absolute terms for
+        time: 10.0                  # time s, reporting under max_sigma m: a hint to the anchor
+        max_sigma: 3.0              # where it points (without an anchor in use, the filter is
+        gate: 13.8                  # re-initialized from it; by_plausibility: also if its offset
+        by_plausibility: false      # is beyond gate as a bias, for anchors without hints)
+      fit:                          # anchors that say how well their data fit a pose asked
+        margin: 0.1                 # ("localizer.accepts_fit"; AMCL: its scan's fraction of hits
+        search_radius: 4.0          # there): a difference of margin between two poses decides
+        search_step: 0.5            # (re-anchoring, a suspected kidnapping); a re-seed goes to
+                                    # the best fit on a grid (step m) around the filter, as far
+                                    # as it may be off (between one and two radii, m)
+        ring_radius: 2.0            # an excluded anchor whose data fit as well this far off (or
+                                    # half) along or across its heading is ambiguous: it
+                                    # re-anchors nothing (0: not asked)
+      transition:
+        tau: 0.3
+        max_linear_speed: 0.5
+        max_angular_speed: 0.3
+        relative_speed: 0.2
+      test:
+        kidnap_at: -1.0             # s after starting: the localization jumps by kidnap_offset
+        kidnap_offset: [8.0, -5.0, 0.3]

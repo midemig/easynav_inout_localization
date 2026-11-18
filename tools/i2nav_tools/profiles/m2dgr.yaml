@@ -1,0 +1,20 @@
+# M2DGR (SJTU, Velodyne VLP-32C, Handsfree A9 IMU, u-blox M8T). Frames from calibration_results.txt
+# (all "[to LIDAR]"): base_link is the LiDAR; the robot's footprint below it is not calibrated.
+topics:
+  /velodyne_points: {out: /points, frame: velodyne}
+  /handsfree/imu: {out: /imu/data, frame: imu_link}
+  /handsfree/mag: {out: /imu/mag, frame: imu_link}
+  /ublox/fix: {out: /gps/fix, frame: gps_link}
+  /ublox/fix_velocity: {out: /gps/fix_velocity, frame: gps_link}
+  /ublox/navpvt: {out: /ublox/navpvt}
+  /ublox/navsat: {out: /ublox/navsat}       # per satellite: elevation, azimuth, C/N0, used
+  /ublox/navstatus: {out: /ublox/navstatus}
+  /ublox/navclock: {out: /ublox/navclock}
+  /ublox/rxmraw: {out: /ublox/rxmraw}       # raw observations (pseudorange, carrier, C/N0)
+  /ublox/aideph: {out: /ublox/aideph}
+  /ublox/aidalm: {out: /ublox/aidalm}
+  /ublox/monhw: {out: /ublox/monhw}
+static_tf:
+  - {parent: base_link, child: velodyne, matrix: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]}
+  - {parent: velodyne, child: imu_link, matrix: [[1, 0, 0, -0.27255], [0, 1, 0, 0.00053], [0, 0, 1, -0.17954]]}
+  - {parent: velodyne, child: gps_link, matrix: [[1, 0, 0, -0.09825], [0, 1, 0, 0.00582], [0, 0, 1, 0.72673]]}

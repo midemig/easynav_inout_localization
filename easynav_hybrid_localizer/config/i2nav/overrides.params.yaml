@@ -1,0 +1,22 @@
+# The i2Nav-Robot sensors in the localizers' configurations (amcl, fusion, hybrid, tch, switch): load
+# after them, before <sequence>.params.yaml. Only the inputs and this robot's geometry change; the
+# tuning stays that of the Summit XL.
+#
+# The odometry (/odom, odom -> base_footprint) is the dataset's chassis speed with the ADIS16465
+# gyro (see i2nav_to_ros2.py): good in both translation and rotation.
+
+localizer_node:
+  ros__parameters:
+    fusion:
+      local_filter:
+        odom0: /odom
+        imu0: /imu/data
+      global_filter:
+        odom0: /odom
+        imu0: /imu/data
+    hybrid:
+      gnss_health:
+        antenna_offset: [0.0, 0.07]     # base_footprint -> gps_link
+    tch:
+      gnss:
+        antenna_offset: [0.0, 0.07]

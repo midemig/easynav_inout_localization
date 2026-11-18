@@ -1,0 +1,88 @@
+# HybridLocalizer: the NavMap AMCL ("amcl") and FusionLocalizer with the dual filter ("fusion")
+# run side by side, each with its usual parameters: load amcl.params.yaml and fusion.params.yaml
+# before this file (it overrides localizer_types and the three settings below). The rest sets how
+# the hybrid judges them and moves between them.
+localizer_node:
+  ros__parameters:
+    use_sim_time: true
+    localizer_types: [hybrid]
+    amcl:
+      publish_tf: false             # only the hybrid publishes map -> odom
+    fusion:
+      initial_pose:
+        shift_gnss_origin: false    # handed-over poses are in the georeferenced map frame
+      global_filter:
+        publish_tf: false
+    hybrid:
+      rt_freq: 50.0
+      freq: 5.0
+      plugin: easynav_hybrid_localizer/HybridLocalizer
+      # The hosted localizers' names (their parameters' prefixes on this node)
+      map:
+        name: amcl
+      gnss:
+        name: fusion
+      # GNSS health: the receiver's reported deviation (good below sigma_good for time_on s, bad
+      # above sigma_bad for time_off s), the fix's age, and the consistency of each fix: a
+      # chi-square test (nis_gate) against the map estimate plus the learned bias while the map is
+      # healthy, else a jump test against the odometry (max(jump_min, jump_k * sigma)); at most
+      # nis_max_fails of the last nis_window fixes may fail.
+      gnss_health:
+        sigma_good: 2.5
+        sigma_bad: 4.0
+        time_on: 3.0
+        time_off: 1.0
+        max_age: 2.0
+        nis_gate: 9.21              # chi-square, 2 dof, 99 %
+        nis_window: 5
+        nis_max_fails: 2
+        jump_min: 1.5
+        jump_k: 1.0
+        estimate_sigma_max: 3.0     # the GNSS filter's own deviation
+        antenna_offset: [-0.240, 0.095]   # base_footprint -> gps_link
+      # Map health: the map localizer's deviation, how much of the scan falls on the map at its
+      # estimate (score), whether the GNSS estimate fits the map clearly better (score_margin),
+      # and whether it moves as the odometry does (the distance moved in slide_window s must agree
+      # within slide_tolerance: a particle filter slides along a featureless corridor).
+      map_health:
+        sigma_max: 1.0
+        yaw_sigma_max: 0.25
+        score_min: 0.3
+        score_margin: 0.15
+        time_on: 1.0
+        time_off: 1.0
+        fallback_sigma: 1.5         # still used, merely uncertain, when nothing is healthy
+        slide_window: 4.0
+        slide_min_distance: 1.0
+        slide_tolerance: 0.15
+        slide_time_off: 1.0
+      map_score:
+        points: 600
+        min_height: 0.3             # over the footprint: the floor fits anywhere
+        max_range: 30.0
+        voxel: 0.3
+      blend_time: 4.0               # a source that becomes healthy enters within this time
+      dead_reckoning_max_time: 30.0 # wheels' translation + IMU turns, before a fair GNSS
+      # Offset GNSS estimate - map estimate (the receiver's bias of the day, the map's
+      # georeferencing), learned while both are healthy
+      bias:
+        enabled: true
+        time_constant: 30.0
+        max: 10.0
+      # Transition controller: the published pose follows the target with time constant tau, at
+      # most at max_linear_speed + relative_speed * error (m/s) and likewise in rotation
+      transition:
+        tau: 0.3
+        max_linear_speed: 0.5
+        max_angular_speed: 0.3
+        relative_speed: 0.2
+      reseed:
+        # GNSS filter <- map estimate, while the fixes are unusable and the map estimate is sure
+        gnss_period: 2.0
+        gnss_score_min: 0.5
+        gnss_map_sigma_max: 0.5
+        gnss_sigma: 1.0             # deviation given to the seed
+        # Map localizer <- GNSS estimate, after map_after s diverged with a healthy GNSS
+        map_after: 5.0
+        map_min_distance: 2.0
+        map_period: 10.0

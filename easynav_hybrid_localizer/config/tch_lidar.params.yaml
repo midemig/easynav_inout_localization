@@ -1,0 +1,10 @@
+# TchLocalizer with the light LiDAR odometry (scripts/lidar_odometry.py, /lidar_odom) as another
+# corner of the hat: it makes the wheels' noise estimable and checks them. Load after
+# tch.params.yaml; run the node (run_experiment.sh: LIDAR_POINTS=<cloud topic>). fuse: true also
+# corrects the filter with it.
+localizer_node:
+  ros__parameters:
+    tch:
+      odometries:
+        names: [lidar]
+        fuse: false

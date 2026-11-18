@@ -1,0 +1,19 @@
+# The simulated robot's sensors in the localizers' configurations (amcl, fusion, hybrid, tch, switch): load
+# after them, before <world>.params.yaml. /odom (odom -> base_footprint) is inout_sim/odom_noise:
+# 1 % scale error, a small gyro bias.
+localizer_node:
+  ros__parameters:
+    fusion:
+      local_filter:
+        odom0: /odom
+        imu0: /imu/data
+      global_filter:
+        odom0: /odom
+        imu0: /imu/data
+    hybrid:
+      gnss_health:
+        antenna_offset: [0.0, 0.0]      # base_footprint -> gps_link
+    tch:
+      heading: odom                     # the simulated IMU's orientation is the true one
+      gnss:
+        antenna_offset: [0.0, 0.0]

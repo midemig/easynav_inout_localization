@@ -1,0 +1,19 @@
+# FusionPortable V2, UGV (mini_hercules) sequences: Ouster OS1-128, STIM300 IMU (body_imu),
+# MicroStrain 3DM-GQ7 GNSS/INS (two antennas, RTK when corrections are available). These
+# transition sequences carry no wheel encoder topic. Frames from the bag's /tf_static (root
+# ouster00); body_imu -> base_link is identity (the ground truth is assumed to be body_imu's).
+topics:
+  /os_cloud_node/points: {out: /points, frame: ouster00}
+  /stim300/imu/data_raw: {out: /imu/data, frame: body_imu}
+  /3dm_ins/imu/data_raw: {out: /ins/imu}
+  /3dm_ins/gnss_left/fix: {out: /gps/fix}
+  /3dm_ins/gnss_left/fix_info: {out: /gps/fix_info}
+  /3dm_ins/gnss_right/fix: {out: /gps/right/fix}
+  /3dm_ins/gnss_right/fix_info: {out: /gps/right/fix_info}
+  /3dm_ins/nav/odom: {out: /ins/odom}
+  /3dm_ins/nav/status: {out: /ins/status}
+static_tf:
+  - {parent: ouster00, child: frame_cam00, matrix: [[0.002338, 0.00448, 0.999987, 0.0488], [-0.999855, 0.016905, 0.002262, 0.0872], [-0.016894, -0.999847, 0.004519, -0.0507]]}
+  - {parent: frame_cam00, child: body_imu, matrix: [[-0.006033, -0.999861, -0.015568, 0.069308], [0.000905, 0.015563, -0.999878, -0.019229], [0.999981, -0.006046, 0.000811, -0.084857]]}
+  - {parent: frame_cam00, child: 3dm_imu, matrix: [[-0.00315, -0.999695, 0.024512, 0.064698], [-0.005326, 0.024528, 0.999685, 0.054734], [-0.999981, 0.003018, -0.005401, -0.187184]]}
+  - {parent: body_imu, child: base_link, matrix: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]}

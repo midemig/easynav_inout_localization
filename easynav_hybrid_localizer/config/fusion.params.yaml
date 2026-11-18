@@ -1,0 +1,76 @@
+# FusionLocalizer with the dual filter: a local filter (odom frame: wheel odometry + gyro) and a
+# global one (map frame: GNSS + wheel odometry + gyro). The map frame is UTM-aligned, with its
+# origin at (latitude_origin, longitude_origin): the same frame as the NavMap/Bonxai maps.
+#
+# This skid-steer robot's wheel odometry is good in translation (1 % scale error) but very bad in
+# rotation (+25 % on every turn), and its IMU's absolute yaw jumps indoors: only the wheels' linear
+# velocity and the gyro's yaw rate are fused.
+
+localizer_node:
+  ros__parameters:
+    use_sim_time: true
+    localizer_types: [fusion]
+    fusion:
+      rt_freq: 50.0
+      freq: 5.0
+      plugin: easynav_fusion_localizer/FusionLocalizer
+      latitude_origin: 40.283343289
+      longitude_origin: -3.821468284
+      altitude_origin: 737.3
+      local_filter:
+        two_d_mode: true
+        publish_tf: false          # the robot's driver already publishes odom -> base_footprint
+        map_frame: map
+        odom_frame: odom
+        base_link_frame: base_footprint
+        world_frame: odom
+        dynamic_process_noise_covariance: true
+        odom0: /robotnik_base_control/odom
+        odom0_config: [false, false, false,
+                       false, false, false,
+                       true,  true,  false,
+                       false, false, false,
+                       false, false, false]
+        odom0_differential: false
+        imu0: /imu/data
+        imu0_config: [false, false, false,
+                      false, false, false,
+                      false, false, false,
+                      false, false, true,
+                      false, false, false]
+        imu0_differential: false
+        imu0_remove_gravitational_acceleration: true
+      global_filter:
+        two_d_mode: true
+        publish_tf: true
+        map_frame: map
+        odom_frame: odom
+        base_link_frame: base_footprint
+        world_frame: map
+        transform_timeout: 0.1
+        dynamic_process_noise_covariance: true
+        gps0: /gps/fix_restamped
+        gps0_config: [true,  true,  false,
+                      false, false, false,
+                      false, false, false,
+                      false, false, false,
+                      false, false, false]
+        gps0_differential: false
+        odom0: /robotnik_base_control/odom
+        odom0_config: [false, false, false,
+                       false, false, false,
+                       true,  true,  false,
+                       false, false, false,
+                       false, false, false]
+        odom0_differential: false
+        imu0: /imu/data
+        imu0_config: [false, false, false,
+                      false, false, false,
+                      false, false, false,
+                      false, false, true,
+                      false, false, false]
+        imu0_differential: false
+        imu0_remove_gravitational_acceleration: true
+        initial_estimate_covariance: [5.0, 5.0, 1e-3, 1e-3, 1e-3, 1.0,
+                                      0.5, 0.5, 1e-3, 1e-3, 1e-3, 0.1,
+                                      0.1, 0.1, 0.1]

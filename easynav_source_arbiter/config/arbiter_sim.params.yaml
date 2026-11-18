@@ -1,0 +1,8 @@
+# inout_sim: the simulated IMU's orientation is the true one (turns from the odometry), the antenna
+# on the base. Load after arbiter.params.yaml.
+localizer_node:
+  ros__parameters:
+    arbiter:
+      heading: odom
+      gnss:
+        lever: [0.0, 0.0]
