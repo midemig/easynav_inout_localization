@@ -1,0 +1,11 @@
+<class_libraries>
+  <library path="easynav_arbiter_localizer">
+    <class name="easynav_arbiter_localizer/ArbiterLocalizer" type="easynav::ArbiterLocalizer" base_class_type="easynav::LocalizerMethodBase">
+      <description>
+      Arbiter of localization sources: hosted localizer plugins (AMCL...), NavState sensors (GNSS)
+      and ROS topics fused on top of the odometry by one filter. A source gives a pose and a
+      covariance and, optionally, a quality and resets. Publishes map -> odom.
+      </description>
+    </class>
+  </library>
+</class_libraries>

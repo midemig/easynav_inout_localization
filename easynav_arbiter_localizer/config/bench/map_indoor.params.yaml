@@ -1,0 +1,5 @@
+# Bench maps: indoor Bonxai map (AMCL), NavMap of the ground around the routes
+maps_manager_node:
+  ros__parameters:
+    bonxai: {bonxai_path_file: maps/bench/bench_indoor_bonxai.pcd}
+    navmap: {navmap_path_file: maps/bench/bench.navmap}

@@ -114,7 +114,59 @@ def run_arbiter(seq, m, gyro_bias=0.0, seed=0, **o):
     return np.array(rows)
 
 
+def run_core(seq, m, gyro_bias=0.0, seed=0, **o):
+    """the C++ ArbiterCore (easynav_arbiter_localizer) in closed loop with the black-box map localizer."""
+    import os
+    import subprocess
+    rng = np.random.default_rng(seed)
+    dr = DeadReckoning(seq, gyro_bias)
+    if o.get('gnss_shift', 0.0):
+        seq.gps = seq.gps.copy()
+        seq.gps[:, 1] += o['gnss_shift']
+        seq.gps[:, 2] -= o['gnss_shift'] * 2 / 3
+    ev = events(seq, o.get('scan_every', 2))
+    t0 = ev[0][0]
+    pose0, cov0 = start(seq, t0, rng)
+    loc = MapLocalizer(m, pose0, cov0, honest=o.get('honest', True))
+    exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'arbiter_core_server')
+    args = [f'{k}={v}' for k, v in o.items() if k in ('offset_sigma', 'gnss_corr', 'map_corr', 'increment_floor', 'resets', 'min_quality', 'pull', 'good_quality')]
+    p = subprocess.Popen([exe] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+
+    def ask(line):
+        p.stdin.write(line + '\n')
+        p.stdin.flush()
+        return [float(v) for v in p.stdout.readline().split()]
+    p.stdin.write(f'I {t0} {pose0[0]} {pose0[1]} {pose0[2]} 0.3 0.06\n')
+    rows, tp = [], t0
+    for t, kind, i in ev:
+        if t > tp:
+            d, dyaw, *_ = delta = dr.delta(tp, t)
+            p.stdin.write(f'P {t} {d[0]} {d[1]} {dyaw}\n')
+        if kind == 1:
+            if t > tp:
+                loc.f.predict(delta)
+            g = seq.gps[i]
+            p.stdin.write(f'G {t} {g[1]} {g[2]} {g[3]} {g[4]} {g[5]}\n')
+        else:
+            pts = seq.scan2d(i)
+            if t > tp:
+                loc.step(delta, pts)
+            z, R, q = loc.output()
+            r = ask(f'A {t} {z[0]} {z[1]} {z[2]} {R[0, 0]} {R[1, 1]} {R[2, 2]} {q}')
+            if r[3] > 0.5:
+                loc.reset(np.array(r[4:7]), np.diag(r[7:10]), pts)
+                p.stdin.write('R 0\n')
+            x = ask(f'Q {t}')
+            rows.append((t, x[0], x[1], x[2], np.sqrt(x[3] + x[4]), q, 0, 0, 0, np.sqrt(x[5])))
+        tp = t
+    p.stdin.close()
+    p.wait()
+    return np.array(rows)
+
+
 def run(seq, m, method, gyro_bias=0.0, seed=0, **o):
+    if method == 'core':
+        return run_core(seq, m, gyro_bias, seed, **o)
     if method == 'arbiter':
         return run_arbiter(seq, m, gyro_bias, seed, **o)
     rng = np.random.default_rng(seed)

@@ -1,0 +1,73 @@
+# ArbiterLocalizer as the node's localizer: the localization sources listed in "sources" fused on
+# top of the odometry (odom -> base_footprint, with the IMU's turns if heading is imu). Here the
+# common case: the NavMap AMCL (hosted: load its amcl.params.yaml before this file) and the GNSS
+# fixes of the NavState group gnss.
+#
+# Per source:
+#   input: algorithm (a hosted localizer plugin: plugin), navstate (a NavState group: group) or
+#     topic (topic, message: odometry | pose)
+#   has_yaw; lever (measured point in base_footprint, m); max_age (oldest usable estimate, s)
+#   min_sigma / min_yaw_sigma: smallest deviation of its measurements
+#   correlation_time: its errors last this long (s); the measurements within it count as one
+#   offset_sigma: deviation of a constant offset between its frame and the map (a georeference
+#     error, a receiver's session bias), estimated while other sources hold the pose. 0: none
+#   sources with quality (hosted plugins that set "localizer.quality" in [0, 1]): lost under
+#     min_quality (not fused, re-seeded with the estimate); from good_quality on they re-anchor
+#     the filter if they keep disagreeing; unexplained_pull (m): how far what its map does not
+#     explain may pull it
+localizer_node:
+  ros__parameters:
+    use_sim_time: true
+    localizer_types: [arbiter]
+    amcl:
+      publish_tf: false             # only the arbiter publishes map -> odom
+    fusion:
+      latitude_origin: 40.283343289 # the GNSS frame origin (URJC)
+      longitude_origin: -3.821468284
+    arbiter:
+      rt_freq: 50.0
+      freq: 10.0
+      plugin: easynav_arbiter_localizer/ArbiterLocalizer
+      heading: imu                  # turns from the IMU's yaw (imu) or the odometry's (odom)
+      dead_reckoning_max_time: 30.0 # without any source in use: WARN after 5 s, ERROR after this
+      sources: [amcl, gnss]
+      amcl:
+        input: algorithm
+        plugin: easynav_navmap_localizer/AMCLLocalizer
+        min_sigma: 0.03
+        min_yaw_sigma: 0.005
+        correlation_time: 2.0
+        min_quality: 0.4
+        good_quality: 0.5
+        unexplained_pull: 0.5
+      gnss:
+        input: navstate
+        group: gnss
+        has_yaw: false
+        lever: [-0.240, 0.095]      # base_footprint -> gps_link (URJC Summit XL)
+        max_age: 2.0
+        min_sigma: 0.3
+        correlation_time: 10.0
+        offset_sigma: 2.0           # 0: the map's georeference is trusted
+      odometry:
+        long_var: 4.0e-4            # m^2 per metre travelled, along the motion
+        lat_var: 1.0e-4             # and across
+        rotation_var: 1.0e-4        # rad^2 per radian turned
+        heading_drift_var: 1.0e-6   # rad^2 per second
+        gyro_bias_sigma: 1.45e-3    # rad/s at the start (5 deg/min); a state of the filter
+        gyro_bias_walk: 1.4e-9      # rad^2/s^3
+      increments:                   # a source's moves against the odometry's between two
+        floor: 0.1                  # measurements, beyond floor m, inflate its noise
+        alpha: 0.2
+      seed:                         # a source lost for lost_time s (without quality: rejected for
+        lost_time: 2.0              # rejected_time s) is re-seeded, at most every period s
+        rejected_time: 10.0
+        period: 5.0
+      initial_pose:                 # x, y, yaw: else the hosted localizer's initial_pose
+        sigma: 0.3
+        yaw_sigma: 0.06
+      transition:
+        tau: 0.3
+        max_linear_speed: 0.5
+        max_angular_speed: 0.3
+        relative_speed: 0.2

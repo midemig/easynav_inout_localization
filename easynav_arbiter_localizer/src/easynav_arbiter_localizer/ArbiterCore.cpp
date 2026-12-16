@@ -1,0 +1,283 @@
+// Copyright 2026 Intelligent Robotics Lab
+//
+// This file is part of the project Easy Navigation (EasyNav in short)
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+/// \file
+/// \brief Implementation of ArbiterCore.
+
+#include "easynav_arbiter_localizer/ArbiterCore.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "Eigen/Dense"
+
+namespace easynav
+{
+namespace arbiter
+{
+
+namespace
+{
+
+constexpr int kBase = 4;      // x, y, yaw, gyro bias
+
+double wrap(double a)
+{
+  return std::remainder(a, 2.0 * M_PI);
+}
+
+Eigen::Matrix2d rot(double a)
+{
+  const double c = std::cos(a), s = std::sin(a);
+  Eigen::Matrix2d r;
+  r << c, -s, s, c;
+  return r;
+}
+
+}  // namespace
+
+ArbiterCore::ArbiterCore(const Params & params, const std::vector<SourceConfig> & sources)
+: p_(params), cfg_(sources), src_(sources.size())
+{
+  int n = kBase;
+  for (std::size_t k = 0; k < cfg_.size(); ++k) {
+    if (cfg_[k].offset_sigma > 0.0) {
+      src_[k].offset_idx = n;
+      n += 2;
+    }
+  }
+  x_ = Eigen::VectorXd::Zero(n);
+  P_ = Eigen::MatrixXd::Zero(n, n);
+}
+
+void ArbiterCore::initialize(double t, const Eigen::Vector3d & pose, const Eigen::Matrix3d & cov)
+{
+  x_.setZero();
+  P_.setZero();
+  x_.head<3>() = pose;
+  P_.topLeftCorner<3, 3>() = cov;
+  P_(3, 3) = p_.gyro_bias_sigma * p_.gyro_bias_sigma;
+  for (std::size_t k = 0; k < cfg_.size(); ++k) {
+    const int i = src_[k].offset_idx;
+    const auto cfg_idx = i;
+    src_[k] = Source();
+    src_[k].offset_idx = cfg_idx;
+    if (i >= 0) {
+      P_.block<2, 2>(i, i) = Eigen::Matrix2d::Identity() * cfg_[k].offset_sigma * cfg_[k].offset_sigma;
+    }
+  }
+  dr_.setZero();
+  t_ = last_fused_ = t;
+  initialized_ = true;
+}
+
+void ArbiterCore::predict(double t, const Eigen::Vector2d & d_body, double d_yaw)
+{
+  if (!initialized_) {
+    return;
+  }
+  const double dt = std::max(t - t_, 0.0);
+  t_ = t;
+  // Open loop
+  dr_.head<2>() += rot(dr_(2)) * d_body;
+  dr_(2) += d_yaw;
+
+  const int n = static_cast<int>(x_.size());
+  const double c = std::cos(x_(2)), s = std::sin(x_(2));
+  Eigen::MatrixXd F = Eigen::MatrixXd::Identity(n, n);
+  F(0, 2) = -s * d_body.x() - c * d_body.y();
+  F(1, 2) = c * d_body.x() - s * d_body.y();
+  F(2, 3) = -dt;
+  x_(0) += c * d_body.x() - s * d_body.y();
+  x_(1) += s * d_body.x() + c * d_body.y();
+  x_(2) += d_yaw - x_(3) * dt;
+
+  const double dist = d_body.norm(), turn = std::abs(d_yaw);
+  Eigen::Matrix2d Qb = Eigen::Matrix2d::Zero();
+  Qb(0, 0) = p_.odom_long_var * dist + 1e-8;
+  Qb(1, 1) = p_.odom_lat_var * dist + 1e-8;
+  Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(n, n);
+  Q.topLeftCorner<2, 2>() = rot(x_(2)) * Qb * rot(x_(2)).transpose();
+  Q(2, 2) = p_.odom_rotation_var * turn + p_.heading_drift_var * dt;
+  Q(3, 3) = p_.gyro_bias_walk * dt;
+  for (const auto & s_k : src_) {
+    if (s_k.offset_idx >= 0) {
+      Q.block<2, 2>(s_k.offset_idx, s_k.offset_idx) =
+        Eigen::Matrix2d::Identity() * p_.offset_drift * dt;
+    }
+  }
+  P_ = F * P_ * F.transpose() + Q;
+}
+
+Eigen::Vector2d ArbiterCore::rotated_lever(std::size_t k, double yaw) const
+{
+  return rot(yaw) * cfg_[k].lever;
+}
+
+Eigen::Vector2d ArbiterCore::offset(std::size_t k) const
+{
+  const int i = src_[k].offset_idx;
+  return i >= 0 ? Eigen::Vector2d(x_.segment<2>(i)) : Eigen::Vector2d(Eigen::Vector2d::Zero());
+}
+
+UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
+{
+  UpdateReport rep;
+  if (!initialized_) {
+    return rep;
+  }
+  const auto & c = cfg_[k];
+  auto & s = src_[k];
+  const int n = static_cast<int>(x_.size());
+  const int dim = c.has_yaw ? 3 : 2;
+  const bool has_quality = std::isfinite(m.quality);
+
+  // Rule 2: its increment against the odometry's since its last measurement
+  const Eigen::Vector2d dr_point = dr_.head<2>() + rot(dr_(2)) * c.lever;
+  if (s.has_prev && t_ - s.prev_t < p_.increment_max_gap) {
+    const Eigen::Vector2d d =
+      (m.pose.head<2>() - s.prev_z) - rot(x_(2) - dr_(2)) * (dr_point - s.prev_dr);
+    s.increment_var += p_.increment_alpha * (std::min(d.squaredNorm() / 2.0, 25.0) - s.increment_var);
+  }
+  s.has_prev = true;
+  s.prev_t = t_;
+  s.prev_z = m.pose.head<2>();
+  s.prev_dr = dr_point;
+  const double extra = std::max(s.increment_var - p_.increment_floor * p_.increment_floor, 0.0);
+  rep.increment_var = s.increment_var;
+  if (s.offset_idx >= 0) {
+    P_.block<2, 2>(s.offset_idx, s.offset_idx) += Eigen::Matrix2d::Identity() * extra;
+  }
+
+  // Rule 1: a lost source says so
+  if (has_quality && m.quality < c.min_quality) {
+    rep.lost = true;
+    if (s.lost_since < 0.0) {
+      s.lost_since = t_;
+    }
+    s.strikes = 0;
+    s.rejected_since = -1.0;
+    return rep;
+  }
+  s.lost_since = -1.0;
+
+  // Measurement model: the measured point (+ its offset), the heading
+  Eigen::MatrixXd H = Eigen::MatrixXd::Zero(dim, n);
+  const Eigen::Vector2d lev = rotated_lever(k, x_(2));
+  H(0, 0) = H(1, 1) = 1.0;
+  H(0, 2) = -lev.y();
+  H(1, 2) = lev.x();
+  Eigen::VectorXd nu(dim);
+  nu.head<2>() = m.pose.head<2>() - x_.head<2>() - lev;
+  if (s.offset_idx >= 0) {
+    H(0, s.offset_idx) = H(1, s.offset_idx + 1) = 1.0;
+    nu.head<2>() -= x_.segment<2>(s.offset_idx);
+  }
+  if (c.has_yaw) {
+    H(2, 2) = 1.0;
+    nu(2) = wrap(m.pose.z() - x_(2));
+  }
+  Eigen::MatrixXd R = m.cov.topLeftCorner(dim, dim);
+  double bound = 0.0;
+  if (has_quality) {
+    bound = c.unexplained_pull * (1.0 - m.quality) / std::max(m.quality, 1e-3);
+  }
+  R(0, 0) += c.min_sigma * c.min_sigma + bound * bound + extra;
+  R(1, 1) += c.min_sigma * c.min_sigma + bound * bound + extra;
+  if (c.has_yaw) {
+    R(2, 2) += c.min_yaw_sigma * c.min_yaw_sigma + bound * bound / 25.0;
+  }
+  if (s.last_update >= 0.0 && t_ > s.last_update) {
+    R *= std::max(c.correlation_time / (t_ - s.last_update), 1.0);
+  } else {
+    R *= std::max(c.correlation_time, 1.0);
+  }
+  s.last_update = t_;
+
+  const double gate = c.has_yaw ? p_.gate3 : p_.gate2;
+  auto nis_of = [&]() {
+      const Eigen::MatrixXd S = H * P_ * H.transpose() + R;
+      return nu.dot(S.ldlt().solve(nu));
+    };
+  double nis = nis_of();
+  rep.nis = nis;
+  if (nis > gate) {
+    ++s.strikes;
+    if (s.rejected_since < 0.0) {
+      s.rejected_since = t_;
+    }
+  } else {
+    s.strikes = 0;
+    s.rejected_since = -1.0;
+  }
+  // Rule 3: evidence wins
+  if (s.strikes >= p_.reanchor_strikes && has_quality && m.quality >= c.good_quality) {
+    Eigen::Vector3d d = Eigen::Vector3d::Zero();
+    d.head(dim) = nu;
+    P_.topLeftCorner<3, 3>() += d * d.transpose();
+    s.strikes = 0;
+    s.rejected_since = -1.0;
+    rep.reanchored = true;
+    nis = nis_of();
+  }
+  if (nis > gate) {
+    R *= (nis / gate) * (nis / gate);
+  }
+  const Eigen::MatrixXd S = H * P_ * H.transpose() + R;
+  const Eigen::MatrixXd K = P_ * H.transpose() * S.inverse();
+  x_ += K * nu;
+  x_(2) = wrap(x_(2));
+  const Eigen::MatrixXd A = Eigen::MatrixXd::Identity(n, n) - K * H;
+  P_ = A * P_ * A.transpose() + K * R * K.transpose();
+  rep.fused = true;
+  last_fused_ = t_;
+  return rep;
+}
+
+std::optional<ResetRequest> ArbiterCore::reset_request() const
+{
+  if (!initialized_) {
+    return std::nullopt;
+  }
+  for (std::size_t k = 0; k < cfg_.size(); ++k) {
+    const auto & s = src_[k];
+    if (!cfg_[k].takes_resets || t_ - s.last_seed < p_.seed_period) {
+      continue;
+    }
+    const bool lost = s.lost_since >= 0.0 && t_ - s.lost_since >= p_.lost_time;
+    const bool rejected = s.rejected_since >= 0.0 && t_ - s.rejected_since >= p_.rejected_time;
+    if (lost || rejected) {
+      ResetRequest r;
+      r.source = k;
+      r.pose = x_.head<3>();
+      r.cov = P_.topLeftCorner<3, 3>();
+      r.cov.diagonal() += Eigen::Vector3d(0.01, 0.01, 0.0004);
+      return r;
+    }
+  }
+  return std::nullopt;
+}
+
+void ArbiterCore::reset_done(std::size_t k)
+{
+  auto & s = src_[k];
+  s.last_seed = t_;
+  s.has_prev = false;
+  s.strikes = 0;
+  s.rejected_since = -1.0;
+}
+
+}  // namespace arbiter
+}  // namespace easynav
