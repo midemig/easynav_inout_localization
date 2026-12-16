@@ -38,7 +38,9 @@ for tg in tags:
     S = {}
     for n in names:
         run = os.path.join(RUNS, f'{tg}_{mp}_{n}')
-        if not glob.glob(os.path.join(run, 'rec', '*.db3')):
+        log = os.path.join(run, 'easynav.log')
+        # only finished runs: reading a db3 while it records kills the recorder (database is locked)
+        if not glob.glob(os.path.join(run, 'rec', '*.db3')) or 'Interrupt' not in open(log, errors='ignore').read()[-4000:]:
             continue
         r = load(run)
         if len(r) < 50:

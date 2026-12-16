@@ -1,6 +1,6 @@
 # Estudio de arquitectura y propuesta del árbitro v2 (para retomar)
 
-Última actualización: 2026-12-16. Estado: **veredicto dado al usuario; pendiente de su visto bueno para implementar**.
+Última actualización: 2026-12-16. Estado: **v2 implementado (`easynav_arbiter_localizer`) y validado online en el banco simulado; pendiente la validación online con los bags reales y la decisión sobre las covarianzas (sección 7)**.
 
 ## 1. Qué se pidió
 
@@ -88,3 +88,42 @@ dos componentes. De 79 parámetros a unos 15.
 2. Plugin EasyNav (aloja AMCL como ahora; mismas claves del NavState).
 3. Validación online con AMCL real: banco (mapas Bonxai/NavMap del mundo escaneado por generar) y bags reales.
 4. Ablaciones y líneas base para el artículo; las 80 secuencias restantes; secuestro y arranque en frío.
+
+## 7. Implementación v2 (2026-12-16, aprobada por el usuario)
+
+Paquete `easynav_arbiter_localizer`: `ArbiterCore` (sin ROS, 7 gtests), plugin `ArbiterLocalizer` (aloja AMCL; TF y
+controlador de transición reutilizados del árbitro anterior), `config/arbiter.params.yaml`, `config/bench/`.
+`arbiter_core_server` lo conecta al banco offline (método `core` de `evaluate.py`).
+
+Cambios respecto al prototipo: la correlación es un tiempo por fuente (`correlation_time`, s), no un factor;
+`min_quality` 0,4 por defecto.
+
+Núcleo C++ en el banco offline (localizador de covarianza fija, mapa de interior): por defecto 0,48 sim / 0,96 real;
+sin offset 0,33 / 0,81; con georreferencia 3,6 m mal 0,50 / 0,97; sin reset 0,81 / 2,62. Correlación del GNSS 30 s:
+0,41 / 1,01.
+
+**Online con el AMCL real**, 19 secuencias, mapa de interior, una ejecución por caso
+(`tools/bench_eval/online/`; resultados en `~/inout_data/eval/online/res_online_indoor.txt`):
+
+| árbitro | media | máx. | interior | exterior | transición | peor secuencia |
+|---|---|---|---|---|---|---|
+| nuevo (v2) | 0,59 | 5,02 | 0,07 | 0,75 | 0,33 | seq_083 1,90 |
+| antiguo | 0,78 | 5,46 | 0,05 | 1,04 | 0,45 | seq_083 2,82 |
+
+El nuevo gana en 11 de 19. Salvedades: una sola ejecución (el AMCL varía ±0,1 m de media entre ejecuciones); el
+rumbo sale de la orientación de la IMU simulada, que es la verdadera, así que no hay deriva de giróscopo (favorece
+sobre todo al antiguo, que no la estima).
+
+Avisos:
+- Los bags del banco no llevan perfiles de QoS: hay que reproducirlos con
+  `--qos-profile-overrides-path config/bench/play_qos.yaml` o `/tf_static` no llega (lo hace `run_online.sh`). El
+  arreglo de raíz está en `inout_sim/bench/postprocess.py`, sin tocar.
+- No leer el `.db3` de una ejecución mientras graba (mata al grabador); `eval_online.py` solo lee las terminadas.
+- Los mapas del banco (`maps/bench/`, fuera de git) salen de `online/prepare_bench_maps.py`.
+
+Pendiente:
+1. Decisión del usuario sobre las covarianzas: el v2 no usa el N-cornered hat; solo infla (regla 2) y no estima
+   una covarianza que no venga en el mensaje. Propuesto: usar la varianza de incrementos cuando falte y publicar
+   el cociente informado/observado; alternativa, el sombrero completo comparado en el banco.
+2. Online con los bags reales: faltan los bags convertidos y los mapas del campus en el marco corregido.
+3. Repetir el lote online con varias ejecuciones y con deriva de giróscopo; mapa completo; correlación 10 frente a 30 s.

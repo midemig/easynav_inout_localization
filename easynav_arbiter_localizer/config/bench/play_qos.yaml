@@ -1,0 +1,7 @@
+# ros2 bag play --qos-profile-overrides-path: the bench bags (written with the mcap library) carry no QoS
+# profiles, and /tf_static must be latched for the TF listeners
+/tf_static:
+  history: keep_last
+  depth: 10
+  reliability: reliable
+  durability: transient_local

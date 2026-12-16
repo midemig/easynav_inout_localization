@@ -27,7 +27,7 @@ for line in open(sys.argv[1]):
     break
 PY
 ARB=$SA/arbiter.params.yaml; [ $KIND = old ] && ARB=$SO/arbiter.params.yaml
-export PLAY_EXTRA="--exclude-topics /clock" COND_PARAMS="gnss.input:=/gps/fix"
+export PLAY_EXTRA="--exclude-topics /clock --qos-profile-overrides-path $SA/bench/play_qos.yaml" COND_PARAMS="gnss.input:=/gps/fix"
 export RECORD_TOPICS="/localizer_node/arbiter/pose /localizer_node/arbiter/status /localizer_node/arbiter/sources/amcl"
 $WS/src/easynav_inout_localization/easynav_hybrid_localizer/scripts/run_experiment.sh $NAME $DOM $BENCH/$SEQ/bag 1.0 \
   $SA/bench/common.params.yaml $SH/amcl.params.yaml $ARB $SA/bench/map_$MAP.params.yaml $INIT ${EXTRA_PARAMS:-} \
