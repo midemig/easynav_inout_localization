@@ -1,0 +1,5 @@
+# URJC gb1: indoor Bonxai map built from the other sequences (AMCL), NavMap of the ground around the routes
+maps_manager_node:
+  ros__parameters:
+    bonxai: {bonxai_path_file: maps/real/real_gb1_indoor_bonxai.pcd}
+    navmap: {navmap_path_file: maps/real/real.navmap}

@@ -1,0 +1,5 @@
+# URJC gi2 (2026-11-13): initial pose (the ground truth's first pose, corrected map frame)
+localizer_node:
+  ros__parameters:
+    amcl:
+      initial_pose: {x: 0.726, y: 89.494, z: 5.73, yaw: 0.0248}

@@ -163,3 +163,24 @@ odometría degradada (escala 0,95, giros ×1,2, ruido) 2,45 (1,84 en interior: A
 Primera ablación offline (núcleo C++, 19 secuencias, mapa de interior, −3 °/min): base 0,48; GNSS optimista 0,51;
 pesimista 0,41; sin covarianza 0,51; giróscopo −6 °/min 0,53; **distancia de odometría −5 %: 1,12** (el v2 no
 estima la escala de la odometría; el robot real tiene −2 a −4 %).
+
+## 9. Online con los bags reales y AMCL (2026-12-17)
+
+`tools/bench_eval/online/`: `prepare_real_bags.py` (bags sin cámaras y con el TF odom -> base_footprint en
+`~/inout_data/eval/online/real_bags/`), `prepare_real_maps.py` (mapas en el marco corregido, 3D, cruzados: el de
+cada secuencia sale de las otras; `maps/real/`, fuera de git), `run_real.sh <new|old> <seq> <full|indoor> <dominio>`,
+`eval_real.py`. Configuración en `config/real/`. Resultados en `~/inout_data/eval/online/res_online_real.txt`.
+
+Error medio (m), una ejecución por caso:
+
+| | gi1 | gi2 | gb1 | media |
+|---|---|---|---|---|
+| nuevo, mapa de interior | 0,95 | 0,94 | 0,53 | 0,81 |
+| antiguo, mapa de interior | 2,89 | 0,80 | 0,66 | 1,45 |
+| nuevo, mapa completo | 0,21 | 0,16 | 0,18 | 0,18 |
+| antiguo, mapa completo | 0,14 | 0,13 | 0,12 | 0,13 |
+
+El antiguo no se re-ancla al volver a entrar en gi1 (4,44 m en interior). Con mapa completo es algo mejor que el
+nuevo. Salvedades: GT reconstruido (trayectorias antiguas + old2new) y etiquetas in/out aproximadas; el NavMap sale
+de las cuatro secuencias; el antiguo va sin el `urjc_heading_drift.params.yaml` perdido; `config/real` y `maps/real`
+están enlazados a mano en `install/`; gc1 tiene mapas pero no bag ni ejecución; estampas del GNSS sin verificar.
