@@ -107,6 +107,8 @@ ArbiterLocalizer::on_initialize()
   param("gate2", p.gate2);
   param("gate3", p.gate3);
   param("reanchor_strikes", p.reanchor_strikes);
+  param("reanchor_veto", p.reanchor_veto);
+  param("reanchor_veto_time", p.reanchor_veto_time);
   param("seed.lost_time", p.lost_time);
   param("seed.rejected_time", p.rejected_time);
   param("seed.period", p.seed_period);

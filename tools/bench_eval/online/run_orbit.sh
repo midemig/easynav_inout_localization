@@ -2,6 +2,8 @@
 # One online run of the OrbitLocalizer (workspace ~/orbit_ws over ~/inout_ws) on a bench or real sequence.
 # usage: run_orbit.sh <seq_XXX | gi1 | gi2 | gb1> <full|indoor> <ROS_DOMAIN_ID>
 #   env: SUFFIX (run orbit_<suffix>_...), DEGRADE (degrade_inputs.py), EXTRA_PARAMS, OUT
+#        HOSTED=1: Orbit with the map only, hosted by the ArbiterLocalizer, which fuses the GNSS (runs
+#        arborbit_...; needs orbit/orbit_hosting.patch applied to the plugin)
 set -u
 SEQ=$1; MAP=$2; DOM=$3
 export WS=${ORBIT_WS:-$HOME/orbit_ws}
@@ -13,6 +15,12 @@ D=$(dirname $(readlink -f $0))
 mkdir -p $RUNS/params $RUNS/logs
 KIND=orbit${SUFFIX:+_$SUFFIX}
 export RECORD_TOPICS="/localizer_node/orbit/pose"
+HOST=""
+if [ -n "${HOSTED:-}" ]; then
+  KIND=arborbit${SUFFIX:+_$SUFFIX}
+  HOST="$SA/arbiter.params.yaml $D/orbit/hosted.params.yaml"
+  export RECORD_TOPICS="/localizer_node/arbiter/pose /localizer_node/arbiter/status /localizer_node/arbiter/sources/orbit"
+fi
 export PLAY_EXTRA="--qos-profile-overrides-path $SA/bench/play_qos.yaml"
 if [[ $SEQ == seq_* ]]; then
   NAME=${KIND}_${MAP}_${SEQ}
@@ -61,7 +69,7 @@ if [ -n "${DEGRADE:-}" ]; then
   PID_DEG=$!
 fi
 $IW/src/easynav_inout_localization/easynav_hybrid_localizer/scripts/run_experiment.sh $NAME $DOM $BAG 1.0 \
-  $PARAMS ${EXTRA_PARAMS:-} > /dev/null 2>&1
+  $PARAMS $HOST ${EXTRA_PARAMS:-} > /dev/null 2>&1
 [ -n "$PID_DEG" ] && kill -INT $PID_DEG 2>/dev/null
 [ -n "$PID_TF" ] && kill -INT $PID_TF 2>/dev/null
 echo "done $NAME $(date +%T)"

@@ -1,0 +1,73 @@
+diff --git a/localizers/easynav_orbit_localizer/include/easynav_orbit_localizer/OrbitLocalizer.hpp b/localizers/easynav_orbit_localizer/include/easynav_orbit_localizer/OrbitLocalizer.hpp
+index fe9d9b6..c95b966 100644
+--- a/localizers/easynav_orbit_localizer/include/easynav_orbit_localizer/OrbitLocalizer.hpp
++++ b/localizers/easynav_orbit_localizer/include/easynav_orbit_localizer/OrbitLocalizer.hpp
+@@ -255,6 +255,9 @@ protected:
+   int utm_zone_ {0};
+   std::vector<rclcpp::Time> gps_last_stamp_;
+   int gps_rejected_ {0};
++  // LOCAL PATCH (hosting under an arbiter)
++  bool publish_tf_ {true};
++  rclcpp::Time last_reset_stamp_ {0, 0, RCL_ROS_TIME};
+   int depth_rejected_ {0};
+   rclcpp::Time depth_used_ {0, 0, RCL_ROS_TIME};
+   std::unordered_map<std::string, Pose> mountings_;
+diff --git a/localizers/easynav_orbit_localizer/src/easynav_orbit_localizer/OrbitLocalizer.cpp b/localizers/easynav_orbit_localizer/src/easynav_orbit_localizer/OrbitLocalizer.cpp
+index 05db80d..cc8f7c5 100644
+--- a/localizers/easynav_orbit_localizer/src/easynav_orbit_localizer/OrbitLocalizer.cpp
++++ b/localizers/easynav_orbit_localizer/src/easynav_orbit_localizer/OrbitLocalizer.cpp
+@@ -209,6 +209,7 @@ void OrbitLocalizer::readParameters()
+   param(node, p + "symmetry.elevation_max", graph_rays_.elevation_max);
+   param(node, p + "symmetry.cache_file", graph_cache_);
+   param(node, p + "symmetry.spawn_weight", spawn_weight_);
++  param(node, p + "publish_tf", publish_tf_);     // LOCAL PATCH (hosting): false under an arbiter
+   param(node, p + "gps.enabled", gps_enabled_);
+   param(node, p + "gps.latitude_origin", latitude_origin_);
+   param(node, p + "gps.longitude_origin", longitude_origin_);
+@@ -485,8 +486,10 @@ void OrbitLocalizer::update_rt(NavState & nav_state)
+   tf_msg.header.frame_id = tf_info.map_frame;
+   tf_msg.child_frame_id = tf_info.odom_frame;
+   tf_msg.transform = toTransformMsg(X_mo);
+-  RTTFBuffer::getInstance()->setTransform(tf_msg, "easynav", false);
+-  tf_broadcaster_->sendTransform(tf_msg);
++  if (publish_tf_) {   // LOCAL PATCH (hosting)
++    RTTFBuffer::getInstance()->setTransform(tf_msg, "easynav", false);
++    tf_broadcaster_->sendTransform(tf_msg);
++  }
+ 
+   auto odom = poseMessage(X_mo * X_ob, P);
+   odom.header.stamp = stamp;
+@@ -1422,6 +1425,25 @@ void OrbitLocalizer::relocalize(
+ 
+ void OrbitLocalizer::update(NavState & nav_state)
+ {
++  // LOCAL PATCH (hosting): a pose handed over by a plugin hosting this one; each new stamp is a reset
++  if (nav_state.has("localizer.reset_pose")) {
++    const auto & reset =
++      nav_state.get<geometry_msgs::msg::PoseWithCovarianceStamped>("localizer.reset_pose");
++    const rclcpp::Time stamp(reset.header.stamp, RCL_ROS_TIME);
++    if (stamp > last_reset_stamp_) {
++      last_reset_stamp_ = stamp;
++      Mat6 P = Mat6::Zero();
++      for (int r = 0; r < 6; ++r) {
++        for (int c = 0; c < 6; ++c) {
++          P(r, c) = reset.pose.covariance[6 * r + c];
++        }
++      }
++      for (int k = 0; k < 6; ++k) {
++        if (P(k, k) <= 0.0) {P(k, k) = k < 3 ? 0.01 : 0.0004;}
++      }
++      resetAt(fromMsg(reset.pose.pose), P);
++    }
++  }
+   const double t0 = seconds();
+   if (!ensureMap(nav_state)) {return;}
+   Pose X_ob;
+@@ -1557,6 +1579,7 @@ void OrbitLocalizer::publish(NavState & nav_state)
+   odom.header.stamp = now;
+   nav_state.set("robot_pose", odom);
+   nav_state.set("localizer.orbit.match_score", winner_score_);
++  nav_state.set("localizer.quality", static_cast<double>(winner_score_));   // LOCAL PATCH (hosting)
+   nav_state.set("localizer.orbit.hypotheses", static_cast<int>(hyps_.size()));
+   nav_state.set("localizer.orbit.ambiguity", ambiguity_);
+   nav_state.set("localizer.orbit.lost", lost_.load());

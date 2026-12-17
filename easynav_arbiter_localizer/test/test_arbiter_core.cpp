@@ -164,6 +164,30 @@ TEST(ArbiterCore, AConfidentLocalizerReanchorsTheFilter)
   EXPECT_NEAR(r.core.pose().y(), 4.0, 0.2);
 }
 
+TEST(ArbiterCore, AJumpAnotherSourceRulesOutDoesNotReanchor)
+{
+  // A GNSS in use for a minute; then a localizer sure of a look-alike place 50 m away
+  Rig r(0.0);
+  for (int i = 0; i < 600; ++i) {
+    r.step();
+    if (i % 10 == 0) {
+      r.core.update(1, r.gnss_at(r.truth, 0.0));
+    }
+  }
+  for (int i = 0; i < 150; ++i) {
+    r.step();
+    if (i % 2 == 0) {
+      EXPECT_FALSE(r.core.update(0, r.map_at(r.truth + 40.0, 30.0, 0.95)).reanchored);
+    }
+    if (i % 10 == 0) {
+      r.core.update(1, r.gnss_at(r.truth, 0.0));
+    }
+  }
+  EXPECT_NEAR(r.core.pose().x(), r.truth, 2.0);
+  EXPECT_NEAR(r.core.pose().y(), 0.0, 2.0);
+  EXPECT_TRUE(r.core.reset_request().has_value());      // rejected for long: re-seeded
+}
+
 TEST(ArbiterCore, APoorLocalizerDoesNotReanchor)
 {
   // With a trusted georeference: a GNSS whose offset is unknown has no authority over a localizer

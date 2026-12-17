@@ -93,6 +93,10 @@ struct Params
   // the filter; a lost one (for lost_time s; without quality: rejected for rejected_time s) is
   // re-seeded with the filter's estimate, at most every seed_period s
   int reanchor_strikes {3};
+  // ...unless another source in use (fused in the last reanchor_veto_time s) rules the jump out:
+  // beyond reanchor_veto (chi-square) of what that source allows
+  double reanchor_veto {50.0};
+  double reanchor_veto_time {3.0};
   double lost_time {2.0};
   double rejected_time {10.0};
   double seed_period {5.0};
@@ -141,8 +145,9 @@ struct ResetRequest
  * 2. The odometry is the transfer standard: between two measurements a source must move as the
  *    odometry does; what it moves beyond that inflates its noise and loosens its offset, whatever
  *    covariance it reports.
- * 3. Evidence wins: a source of good quality that keeps disagreeing with the filter re-anchors it;
- *    a lost source is re-seeded with the filter's estimate.
+ * 3. Evidence wins: a source of good quality that keeps disagreeing with the filter re-anchors it,
+ *    unless another source in use rules that jump out; a lost source is re-seeded with the
+ *    filter's estimate.
  */
 class ArbiterCore
 {
@@ -188,6 +193,9 @@ private:
     int increments {0};
     // Rule 3
     double last_update {-1.0};
+    // Rule 3's veto: when it was last fused within the gate, and its position innovation covariance
+    double last_agreed {-1e9};
+    Eigen::Matrix2d agreed_S {Eigen::Matrix2d::Identity()};
     int strikes {0};
     double lost_since {-1.0};
     double rejected_since {-1.0};

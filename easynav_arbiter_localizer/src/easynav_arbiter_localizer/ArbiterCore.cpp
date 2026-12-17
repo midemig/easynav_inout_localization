@@ -251,7 +251,15 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
     s.rejected_since = -1.0;
   }
   // Rule 3: evidence wins
-  if (s.strikes >= p_.reanchor_strikes && has_quality && m.quality >= c.good_quality) {
+  // (not where a source that agrees with the filter says the robot cannot be)
+  bool vetoed = false;
+  for (std::size_t j = 0; j < src_.size(); ++j) {
+    if (j != k && t_ - src_[j].last_agreed <= p_.reanchor_veto_time) {
+      const Eigen::Vector2d jump = nu.head<2>();
+      vetoed |= jump.dot(src_[j].agreed_S.ldlt().solve(jump)) > p_.reanchor_veto;
+    }
+  }
+  if (s.strikes >= p_.reanchor_strikes && has_quality && m.quality >= c.good_quality && !vetoed) {
     Eigen::Vector3d d = Eigen::Vector3d::Zero();
     d.head(dim) = nu;
     P_.topLeftCorner<3, 3>() += d * d.transpose();
@@ -264,6 +272,10 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
     R *= (nis / gate) * (nis / gate);
   }
   const Eigen::MatrixXd S = H * P_ * H.transpose() + R;
+  if (nis <= gate) {
+    s.last_agreed = t_;
+    s.agreed_S = S.topLeftCorner<2, 2>();
+  }
   Eigen::MatrixXd K = P_ * H.transpose() * S.inverse();
   if (!c.teaches_scale) {
     K.row(4).setZero();

@@ -1,0 +1,27 @@
+# OrbitLocalizer hosted by the ArbiterLocalizer in the AMCL's place: Orbit with the map only (its own GPS
+# input off, no TF), the GNSS fused by the arbiter. Needs orbit_hosting.patch on the plugin (publish_tf,
+# localizer.quality, localizer.reset_pose). Load after orbit.params.yaml and arbiter.params.yaml.
+localizer_node:
+  ros__parameters:
+    localizer_types: [arbiter]
+    orbit:
+      publish_tf: false
+      # Hosted, the arbiter decides where to look again (re-seeds): Orbit's own global relocalization and
+      # symmetry twins are off (on, a lost Orbit off its map jumped 100 m to a look-alike place)
+      lost_cycles: 1000000000
+      symmetry:
+        enabled: false
+      gps:
+        enabled: false
+    arbiter:
+      sources: [orbit, gnss]
+      orbit:
+        input: algorithm
+        plugin: easynav_orbit_localizer/OrbitLocalizer
+        min_sigma: 0.03
+        min_yaw_sigma: 0.005
+        correlation_time: 2.0
+        min_quality: 0.4
+        good_quality: 0.5
+        full_quality: 0.9           # its match score indoors: 0.8-0.9
+        unexplained_pull: 0.5
