@@ -24,12 +24,13 @@ does not find its map again after a long stretch outside (see the results below)
 
 ## How it works
 
-`ArbiterCore` (ROS-free) is one extended Kalman filter: planar pose, gyro bias, and a constant offset per source
+`ArbiterCore` (ROS-free) is one extended Kalman filter: planar pose, gyro bias, the odometry's distance scale, and a constant offset per source
 configured with one (`offset_sigma`: a georeference error, a receiver's session bias). The odometry predicts; every
 source corrects, with its covariance set by three rules:
 
 1. **Validity bounds the covariance.** What a source's model does not explain may pull its estimate: its
-   covariance grows by `unexplained_pull (1 - q) / q`. Under `min_quality` it is lost and not fused.
+   covariance grows by `unexplained_pull (1 - q) / q`, with q over `full_quality` (the quality of a perfect fit: a
+   particle filter's never reaches 1). Under `min_quality` it is lost and not fused.
 2. **The odometry is the transfer standard.** Between two measurements a source must move as the odometry does.
    What it moves beyond that inflates its noise and loosens its offset, whatever covariance it reports (a GNSS
    under multipath, a receiver converging). Its errors last `correlation_time` seconds: the measurements within
@@ -65,7 +66,7 @@ python tools/bench_eval/online/eval_online.py new,old indoor
 | Topic | `<node>/<name>/sources/<source>` | each source's estimate |
 | Topic | `<node>/<name>/status` | `std_msgs/Float64MultiArray` |
 
-Status: `[t, x, y, yaw, position sigma, yaw sigma, gyro bias, time without a source]`, then 10 per source: `new
+Status: `[t, x, y, yaw, position sigma, yaw sigma, gyro bias, time without a source, odometry scale]`, then 10 per source: `new
 measurement, fused, lost, re-anchored, NIS, quality, increment variance, offset x, offset y, covariance ratio`.
 
 Covariances are not trusted blindly, and not required: a source that gives none (zeros, or a GNSS fix of unknown

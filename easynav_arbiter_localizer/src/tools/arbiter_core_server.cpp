@@ -19,13 +19,13 @@ int main(int argc, char ** argv)
   SourceConfig a, g;
   a.name = "map"; a.takes_resets = true; a.correlation_time = 2.0; a.min_sigma = 0.03; a.min_yaw_sigma = 0.005;
   g.name = "gnss"; g.has_yaw = false; g.lever = Eigen::Vector2d(-0.24, 0.095); g.offset_sigma = 2.0;
-  g.correlation_time = 10.0; g.min_sigma = 0.3;
+  g.correlation_time = 10.0; g.min_sigma = 0.3; g.teaches_scale = false;
   for (int i = 1; i < argc; ++i) {
     const std::string s = argv[i];
     const auto eq = s.find('=');
     const std::string k = s.substr(0, eq);
     const double v = std::stod(s.substr(eq + 1));
-    if (k == "offset_sigma") {g.offset_sigma = v;} else if (k == "gnss_corr") {g.correlation_time = v;} else if (k == "map_corr") {a.correlation_time = v;} else if (k == "increment_floor") {p.increment_floor = v;} else if (k == "resets") {a.takes_resets = v != 0.0;} else if (k == "min_quality") {a.min_quality = v;} else if (k == "pull") {a.unexplained_pull = v;} else if (k == "good_quality") {a.good_quality = v;}
+    if (k == "offset_sigma") {g.offset_sigma = v;} else if (k == "gnss_corr") {g.correlation_time = v;} else if (k == "map_corr") {a.correlation_time = v;} else if (k == "increment_floor") {p.increment_floor = v;} else if (k == "scale_sigma") {p.odom_scale_sigma = v;} else if (k == "gnss_teaches") {g.teaches_scale = v != 0.0;} else if (k == "full_quality") {a.full_quality = v;} else if (k == "resets") {a.takes_resets = v != 0.0;} else if (k == "min_quality") {a.min_quality = v;} else if (k == "pull") {a.unexplained_pull = v;} else if (k == "good_quality") {a.good_quality = v;}
   }
   ArbiterCore f(p, {a, g});
   std::string line;

@@ -136,7 +136,7 @@ def run_core(seq, m, gyro_bias=0.0, seed=0, **o):
     pose0, cov0 = start(seq, t0, rng)
     loc = MapLocalizer(m, pose0, cov0, honest=o.get('honest', True))
     exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'arbiter_core_server')
-    args = [f'{k}={v}' for k, v in o.items() if k in ('offset_sigma', 'gnss_corr', 'map_corr', 'increment_floor', 'resets', 'min_quality', 'pull', 'good_quality')]
+    args = [f'{k}={v}' for k, v in o.items() if k in ('offset_sigma', 'gnss_corr', 'map_corr', 'increment_floor', 'resets', 'min_quality', 'pull', 'good_quality', 'scale_sigma', 'gnss_teaches', 'full_quality')]
     p = subprocess.Popen([exe] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
     def ask(line):

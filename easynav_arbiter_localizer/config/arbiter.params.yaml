@@ -14,7 +14,7 @@
 #   sources with quality (hosted plugins that set "localizer.quality" in [0, 1]): lost under
 #     min_quality (not fused, re-seeded with the estimate); from good_quality on they re-anchor
 #     the filter if they keep disagreeing; unexplained_pull (m): how far what its map does not
-#     explain may pull it
+#     explain may pull it; full_quality: the quality of a perfect fit
 localizer_node:
   ros__parameters:
     use_sim_time: true
@@ -39,6 +39,7 @@ localizer_node:
         correlation_time: 2.0
         min_quality: 0.4
         good_quality: 0.5
+        full_quality: 0.8           # the AMCL's share of scan hits at its best (0.55-0.8 when fine)
         unexplained_pull: 0.5
       gnss:
         input: navstate
@@ -56,6 +57,8 @@ localizer_node:
         heading_drift_var: 1.0e-6   # rad^2 per second
         gyro_bias_sigma: 1.45e-3    # rad/s at the start (5 deg/min); a state of the filter
         gyro_bias_walk: 1.4e-9      # rad^2/s^3
+        scale_sigma: 0.05           # distance scale error at the start (a state of the filter;
+                                    # taught by the sources with teaches_scale: all but the GNSS)
       increments:                   # a source's moves against the odometry's between two
         floor: 0.1                  # measurements, beyond floor m, inflate its noise
         alpha: 0.2

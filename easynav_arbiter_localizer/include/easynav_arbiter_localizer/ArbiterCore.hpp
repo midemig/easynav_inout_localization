@@ -56,7 +56,12 @@ struct SourceConfig
   /// model does not explain may pull its estimate by up to unexplained_pull (m).
   double min_quality {0.4};
   double good_quality {0.5};
+  /// The quality of a perfect fit (a particle filter's share of hits never reaches 1).
+  double full_quality {1.0};
   double unexplained_pull {0.5};
+  /// Whether its moves teach the odometry's distance scale. A source with an offset should not:
+  /// its moves are also its offset's (multipath).
+  bool teaches_scale {true};
   /// Whether it takes resets (a pose and a covariance to start again from).
   bool takes_resets {false};
 };
@@ -71,6 +76,9 @@ struct Params
   double heading_drift_var {1e-6};
   double gyro_bias_sigma {1.45e-3};      // 5 deg/min
   double gyro_bias_walk {1.4e-9};        // 1 deg/min per sqrt(min)
+  // The odometry's distance scale error (a state): deviation at the start, walk (1/m)
+  double odom_scale_sigma {0.05};
+  double odom_scale_walk {1e-8};
   // Offsets: random walk (m^2/s)
   double offset_drift {1e-5};
   // Rule 2, the odometry as the transfer standard: a source's increments against the odometry's
@@ -124,11 +132,12 @@ struct ResetRequest
 
 /**
  * @class ArbiterCore
- * @brief One extended Kalman filter (planar pose, gyro bias, a constant offset per biased source)
+ * @brief One extended Kalman filter (planar pose, gyro bias, the odometry's distance scale, a
+ * constant offset per biased source)
  * driven by the odometry and corrected by every source, with three rules:
  *
  * 1. Validity bounds the covariance: a source that says what share of its data its model explains
- *    (quality q) may be off by what is left: unexplained_pull (1 - q) / q.
+ *    (quality q) may be off by what is left (q over its full quality): unexplained_pull (1 - q) / q.
  * 2. The odometry is the transfer standard: between two measurements a source must move as the
  *    odometry does; what it moves beyond that inflates its noise and loosens its offset, whatever
  *    covariance it reports.
@@ -157,6 +166,8 @@ public:
   Eigen::Vector3d pose() const {return x_.head<3>();}
   Eigen::Matrix3d covariance() const {return P_.topLeftCorner<3, 3>();}
   double gyro_bias() const {return x_(3);}
+  /// The odometry's distance scale error: it travels (1 + this) times what it says.
+  double odom_scale() const {return x_(4);}
   Eigen::Vector2d offset(std::size_t k) const;
   bool lost(std::size_t k) const {return src_[k].lost_since >= 0.0;}
   /// Seconds since a source was last fused (the whole run if none was).

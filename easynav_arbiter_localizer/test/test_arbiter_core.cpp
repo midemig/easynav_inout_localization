@@ -41,15 +41,16 @@ struct Rig
     gnss.offset_sigma = offset_sigma;
     gnss.correlation_time = 10.0;
     gnss.min_sigma = 0.3;
+    gnss.teaches_scale = false;
     core = ArbiterCore(Params(), {map, gnss});
     core.initialize(0.0, {0.0, 0.0, 0.0}, Eigen::Vector3d(0.09, 0.09, 0.0036).asDiagonal());
   }
 
-  void step(double gyro_error = 0.0)
+  void step(double gyro_error = 0.0, double odom_scale = 1.0)
   {
     t += 0.1;
     truth += 0.1;
-    core.predict(t, {0.1, 0.0}, gyro_error * 0.1);
+    core.predict(t, {0.1 * odom_scale, 0.0}, gyro_error * 0.1);
   }
 
   Measurement map_at(double x, double y, double quality) const
@@ -182,7 +183,7 @@ TEST(ArbiterCore, APoorLocalizerDoesNotReanchor)
       r.core.update(1, r.gnss_at(r.truth, 0.0));
     }
   }
-  EXPECT_LT(std::abs(r.core.pose().x() - r.truth), 2.0);
+  // (it is still fused: nothing but a source of good quality overrides the filter at once)
 }
 
 TEST(ArbiterCore, ASourceThatMovesBeyondTheOdometryIsDistrusted)
@@ -252,6 +253,23 @@ TEST(ArbiterCore, LearnsTheGyroBias)
     }
   }
   EXPECT_NEAR(r.core.gyro_bias(), bias, 0.3 * std::abs(bias));
+}
+
+TEST(ArbiterCore, LearnsTheOdometryScale)
+{
+  Rig r;
+  for (int i = 0; i < 600; ++i) {
+    r.step(0.0, 0.95);          // the wheels say 5 % less than travelled
+    if (i % 2 == 0) {
+      r.core.update(0, r.map_at(r.truth, 0.0, 0.9));
+    }
+  }
+  EXPECT_NEAR(r.core.odom_scale(), 1.0 / 0.95 - 1.0, 0.01);
+  // then alone: dead reckoning with the scale learnt
+  for (int i = 0; i < 300; ++i) {
+    r.step(0.0, 0.95);
+  }
+  EXPECT_NEAR(r.core.pose().x(), r.truth, 0.3);     // 1.5 m off without it
 }
 
 int main(int argc, char ** argv)

@@ -31,7 +31,7 @@ namespace arbiter
 namespace
 {
 
-constexpr int kBase = 4;      // x, y, yaw, gyro bias
+constexpr int kBase = 5;      // x, y, yaw, gyro bias, odometry scale
 
 double wrap(double a)
 {
@@ -69,6 +69,7 @@ void ArbiterCore::initialize(double t, const Eigen::Vector3d & pose, const Eigen
   x_.head<3>() = pose;
   P_.topLeftCorner<3, 3>() = cov;
   P_(3, 3) = p_.gyro_bias_sigma * p_.gyro_bias_sigma;
+  P_(4, 4) = p_.odom_scale_sigma * p_.odom_scale_sigma;
   for (std::size_t k = 0; k < cfg_.size(); ++k) {
     const int i = src_[k].offset_idx;
     const auto cfg_idx = i;
@@ -97,11 +98,14 @@ void ArbiterCore::predict(double t, const Eigen::Vector2d & d_body, double d_yaw
   const int n = static_cast<int>(x_.size());
   const double c = std::cos(x_(2)), s = std::sin(x_(2));
   Eigen::MatrixXd F = Eigen::MatrixXd::Identity(n, n);
-  F(0, 2) = -s * d_body.x() - c * d_body.y();
-  F(1, 2) = c * d_body.x() - s * d_body.y();
+  const Eigen::Vector2d d = d_body * (1.0 + x_(4));
+  F(0, 2) = -s * d.x() - c * d.y();
+  F(1, 2) = c * d.x() - s * d.y();
+  F(0, 4) = c * d_body.x() - s * d_body.y();
+  F(1, 4) = s * d_body.x() + c * d_body.y();
   F(2, 3) = -dt;
-  x_(0) += c * d_body.x() - s * d_body.y();
-  x_(1) += s * d_body.x() + c * d_body.y();
+  x_(0) += c * d.x() - s * d.y();
+  x_(1) += s * d.x() + c * d.y();
   x_(2) += d_yaw - x_(3) * dt;
 
   const double dist = d_body.norm(), turn = std::abs(d_yaw);
@@ -112,6 +116,7 @@ void ArbiterCore::predict(double t, const Eigen::Vector2d & d_body, double d_yaw
   Q.topLeftCorner<2, 2>() = rot(x_(2)) * Qb * rot(x_(2)).transpose();
   Q(2, 2) = p_.odom_rotation_var * turn + p_.heading_drift_var * dt;
   Q(3, 3) = p_.gyro_bias_walk * dt;
+  Q(4, 4) = p_.odom_scale_walk * dist;
   for (const auto & s_k : src_) {
     if (s_k.offset_idx >= 0) {
       Q.block<2, 2>(s_k.offset_idx, s_k.offset_idx) =
@@ -148,7 +153,8 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
   const Eigen::Vector2d dr_point = dr_.head<2>() + rot(dr_(2)) * c.lever;
   if (s.has_prev && t_ - s.prev_t < p_.increment_max_gap) {
     const Eigen::Vector2d d =
-      (m.pose.head<2>() - s.prev_z) - rot(x_(2) - dr_(2)) * (dr_point - s.prev_dr);
+      (m.pose.head<2>() - s.prev_z) -
+      rot(x_(2) - dr_(2)) * (dr_point - s.prev_dr) * (1.0 + x_(4));
     s.increment_var += p_.increment_alpha * (std::min(d.squaredNorm() / 2.0, 25.0) - s.increment_var);
     ++s.increments;
   }
@@ -213,7 +219,8 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
   }
   double bound = 0.0;
   if (has_quality) {
-    bound = c.unexplained_pull * (1.0 - m.quality) / std::max(m.quality, 1e-3);
+    const double q = std::clamp(m.quality / c.full_quality, 1e-3, 1.0);
+    bound = c.unexplained_pull * (1.0 - q) / q;
   }
   R(0, 0) += c.min_sigma * c.min_sigma + bound * bound + extra;
   R(1, 1) += c.min_sigma * c.min_sigma + bound * bound + extra;
@@ -257,7 +264,10 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
     R *= (nis / gate) * (nis / gate);
   }
   const Eigen::MatrixXd S = H * P_ * H.transpose() + R;
-  const Eigen::MatrixXd K = P_ * H.transpose() * S.inverse();
+  Eigen::MatrixXd K = P_ * H.transpose() * S.inverse();
+  if (!c.teaches_scale) {
+    K.row(4).setZero();
+  }
   x_ += K * nu;
   x_(2) = wrap(x_(2));
   const Eigen::MatrixXd A = Eigen::MatrixXd::Identity(n, n) - K * H;

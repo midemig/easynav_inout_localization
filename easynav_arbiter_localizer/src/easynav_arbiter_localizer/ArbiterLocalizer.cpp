@@ -98,6 +98,8 @@ ArbiterLocalizer::on_initialize()
   param("odometry.heading_drift_var", p.heading_drift_var);
   param("odometry.gyro_bias_sigma", p.gyro_bias_sigma);
   param("odometry.gyro_bias_walk", p.gyro_bias_walk);
+  param("odometry.scale_sigma", p.odom_scale_sigma);
+  param("odometry.scale_walk", p.odom_scale_walk);
   param("offset_drift", p.offset_drift);
   param("increments.floor", p.increment_floor);
   param("increments.alpha", p.increment_alpha);
@@ -145,7 +147,10 @@ ArbiterLocalizer::on_initialize()
     param(s + ".min_yaw_sigma", c.min_yaw_sigma);
     param(s + ".min_quality", c.min_quality);
     param(s + ".good_quality", c.good_quality);
+    param(s + ".full_quality", c.full_quality);
     param(s + ".unexplained_pull", c.unexplained_pull);
+    c.teaches_scale = input != "navstate";
+    param(s + ".teaches_scale", c.teaches_scale);
     if (lever.size() >= 2) {
       c.lever = {lever[0], lever[1]};
     }
@@ -868,7 +873,7 @@ ArbiterLocalizer::publish_status(const rclcpp::Time & now)
   }
   std_msgs::msg::Float64MultiArray st;
   st.data = {now.seconds(), x.x(), x.y(), x.z(), std::sqrt(P(0, 0) + P(1, 1)), std::sqrt(P(2, 2)),
-    core_.gyro_bias(), core_.time_without_source()};
+    core_.gyro_bias(), core_.time_without_source(), core_.odom_scale()};
   for (std::size_t k = 0; k < feeds_.size(); ++k) {
     const auto & r = reports_[k];
     const auto o = core_.offset(k);
