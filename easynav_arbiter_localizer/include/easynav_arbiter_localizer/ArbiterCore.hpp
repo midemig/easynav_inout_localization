@@ -68,6 +68,19 @@ struct SourceConfig
 
 struct Params
 {
+  // Experimental alternatives to the hand-set pieces (see docs/ESTADO_ARBITRO_V2.md), off by default:
+  // covariance intersection instead of the sources' correlation times (prior and measurement are
+  // fused as if their correlation were unknown)
+  bool covariance_intersection {false};
+  // the quality as the probability that the measurement is valid (a probabilistic data association
+  // update) instead of the unexplained-pull bound; lost and good are then q < 0.5 and q >= 0.5
+  bool quality_as_probability {false};
+  // rule 2's floor from the odometry's own noise over the increment instead of increment_floor
+  bool increment_floor_from_odometry {false};
+  // a source's correlation estimated from its own innovations (their lag-1 autocorrelation r gives
+  // the usual variance inflation of correlated samples, (1 + r) / (1 - r)) instead of correlation_time
+  bool correlation_from_innovations {false};
+
   // Odometry noise: m^2 per metre along and across the motion, rad^2 per radian turned and per
   // second; gyro bias (a state): deviation at the start (rad/s) and walk (rad^2/s^3)
   double odom_long_var {4e-4};
@@ -191,6 +204,12 @@ private:
     Eigen::Vector2d prev_dr {Eigen::Vector2d::Zero()};
     double increment_var {0.0};
     int increments {0};
+    double odom_var_since {0.0};
+    // lag-1 autocorrelation of its innovations (smoothed products)
+    bool has_innovation {false};
+    Eigen::Vector2d prev_innovation {Eigen::Vector2d::Zero()};
+    double innovation_cross {0.0};
+    double innovation_power {0.0};   // the odometry's own noise since its last measurement (m^2)
     // Rule 3
     double last_update {-1.0};
     // Rule 3's veto: when it was last fused within the gate, and its position innovation covariance

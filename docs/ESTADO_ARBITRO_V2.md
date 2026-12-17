@@ -184,3 +184,58 @@ El antiguo no se re-ancla al volver a entrar en gi1 (4,44 m en interior). Con ma
 nuevo. Salvedades: GT reconstruido (trayectorias antiguas + old2new) y etiquetas in/out aproximadas; el NavMap sale
 de las cuatro secuencias; el antiguo va sin el `urjc_heading_drift.params.yaml` perdido; `config/real` y `maps/real`
 están enlazados a mano en `install/`; gc1 tiene mapas pero no bag ni ejecución; estampas del GNSS sin verificar.
+
+## 10. Repeticiones, Orbit y alternativas sin parámetros (2026-12-17/18)
+
+**Tres repeticiones** (nuevo con AMCL frente al antiguo; banco con −3 °/min de giróscopo):
+
+| | nuevo | antiguo |
+|---|---|---|
+| banco, mapa de interior (19) | 0,62 | 1,02 |
+| reales, mapa de interior (gi1 / gi2 / gb1) | 0,80 (0,71 / 1,05 / 0,64) | 1,16 (1,91 / 0,94 / 0,63) |
+| reales, mapa completo | 0,14 | 0,13 |
+
+Dispersión entre repeticiones: 0,02 m (mediana) el nuevo, 0,10 m el antiguo.
+
+**Cambios del núcleo desde la sección 8**: escala de la odometría como estado (la enseñan las fuentes que no son GNSS);
+`full_quality` (calidad de un ajuste perfecto, 0,8 para AMCL); veto al re-anclaje (`reanchor_veto`): una fuente de buena
+calidad no re-ancla el filtro si otra fuente en uso descarta ese salto. 12 tests.
+
+**OrbitLocalizer** (`EasyNavigation/easynav_plugins`, rama `orbit-localizer`), en `~/orbit_ws` sobre `~/inout_ws`:
+- no compila contra el núcleo público: le faltan `PosePerception` y `TwistPerception` (solo para DVL y profundímetro);
+  hay dos cabeceras de relleno en `~/orbit_ws/shim/` (compilar con `-DCMAKE_CXX_FLAGS=-I$HOME/orbit_ws/shim/include`);
+- usa GPS como entrada (`gps.enabled`), en el mismo solver que los scans, con puerta chi-cuadrado (tras 10 rechazos
+  seguidos acepta el siguiente); sin estado de offset;
+- para alojarlo en el árbitro: `tools/bench_eval/online/orbit/orbit_hosting.patch` (publish_tf, `localizer.quality`,
+  `localizer.reset_pose`) y `orbit/hosted.params.yaml` (su relocalización global y los gemelos de simetría apagados:
+  encendidos, un Orbit perdido saltó 100 m a un sitio parecido y el árbitro se re-ancló ahí);
+- `run_orbit.sh <seq> <full|indoor> <dominio>` (`HOSTED=1` para alojarlo), `summary_online.py`, `plot_online.py`.
+
+Banco, mapa de interior (tabla por secuencia en `docs/resultados_orbit_banco_interior.md`, figuras en
+`~/inout_data/eval/online/figs/`): árbitro + AMCL 0,62; árbitro + Orbit (solo mapa) 0,69; Orbit con su GPS 14,49;
+antiguo 1,02. Orbit solo va bien cuando casi todo el recorrido está junto al edificio; con mapa completo dio 0,18 m en
+la secuencia de prueba. Parámetros de Orbit: los que pasó el usuario, adaptados al LiDAR 3D y al Bonxai, sin afinar.
+
+**Alternativas sin parámetros** (opciones de `Params`, apagadas por defecto; en el plugin, `alternatives.*`). Offline,
+núcleo C++, localizador de covarianza fija, mapa de interior, sim (19, −3 °/min) / real (3):
+
+| variante | sustituye | sim | real |
+|---|---|---|---|
+| base | | 0,45 | 0,55 |
+| calidad como probabilidad (actualización tipo PDA; perdido / bueno = 0,5) | `unexplained_pull`, `min_quality`, `good_quality`, `full_quality` | 0,50 | 0,52 |
+| suelo de la regla 2 desde el ruido de la odometría | `increments.floor` | 0,47 | 0,53 |
+| offset sin prior informativo (σ 20 m) | `offset_sigma` | 0,46 | 0,55 |
+| las tres juntas | 6 parámetros | 0,52 | 0,52 |
+| correlación desde la autocorrelación de las innovaciones, (1 + r)/(1 − r) | `correlation_time` | 0,49 | 0,66 |
+| las cuatro juntas | | 0,53 | 0,89 |
+| intersección de covarianzas (solo la pose) | `correlation_time` | 1,63 | 0,96 |
+
+Las cuatro juntas bajo degradación (sim / real): georreferencia 3,6 m mal 0,54 / 0,92; odometría −5 % 0,55 / 1,05; GNSS
+optimista ×0,3 0,62 / 0,76 (base: 0,53 / 1,08); pesimista ×3 0,51 / 1,61 (base: 0,45 / 0,75). Con mapa completo:
+0,15 / 0,11 (base 0,09 / 0,08).
+
+Lectura: las tres primeras son neutras y quitan seis parámetros; la correlación desde las innovaciones protege frente a
+un GNSS optimista pero empeora el caso nominal real y el pesimista; la intersección de covarianzas es demasiado
+conservadora (el GNSS nunca se promedia; aplicada a todo el estado diverge). Pendiente: validar las tres neutras online
+con AMCL (su calidad no pasa de 0,8 y el umbral 0,5 queda justo), y el sombrero de tres picos como regla 2 sin
+parámetros. Estado del arte: `docs/ESTADO_DEL_ARTE.md`.

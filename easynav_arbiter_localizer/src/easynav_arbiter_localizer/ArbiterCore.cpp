@@ -117,6 +117,9 @@ void ArbiterCore::predict(double t, const Eigen::Vector2d & d_body, double d_yaw
   Q(2, 2) = p_.odom_rotation_var * turn + p_.heading_drift_var * dt;
   Q(3, 3) = p_.gyro_bias_walk * dt;
   Q(4, 4) = p_.odom_scale_walk * dist;
+  for (auto & s_k : src_) {
+    s_k.odom_var_since += 0.5 * (p_.odom_long_var + p_.odom_lat_var) * dist;
+  }
   for (const auto & s_k : src_) {
     if (s_k.offset_idx >= 0) {
       Q.block<2, 2>(s_k.offset_idx, s_k.offset_idx) =
@@ -162,7 +165,10 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
   s.prev_t = t_;
   s.prev_z = m.pose.head<2>();
   s.prev_dr = dr_point;
-  double extra = std::max(s.increment_var - p_.increment_floor * p_.increment_floor, 0.0);
+  const double floor_var = p_.increment_floor_from_odometry ? s.odom_var_since :
+    p_.increment_floor * p_.increment_floor;
+  s.odom_var_since = 0.0;
+  double extra = std::max(s.increment_var - floor_var, 0.0);
   rep.increment_var = s.increment_var;
   // Its covariance: the reported one, or (none given) what its increments scatter
   const Eigen::Matrix2d reported = m.cov.topLeftCorner<2, 2>();
@@ -179,7 +185,9 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
   }
 
   // Rule 1: a lost source says so
-  if (has_quality && m.quality < c.min_quality) {
+  const double min_quality = p_.quality_as_probability ? 0.5 : c.min_quality;
+  const double good_quality = p_.quality_as_probability ? 0.5 : c.good_quality;
+  if (has_quality && m.quality < min_quality) {
     rep.lost = true;
     if (s.lost_since < 0.0) {
       s.lost_since = t_;
@@ -218,7 +226,7 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
     R.col(2).setZero();
   }
   double bound = 0.0;
-  if (has_quality) {
+  if (has_quality && !p_.quality_as_probability) {
     const double q = std::clamp(m.quality / c.full_quality, 1e-3, 1.0);
     bound = c.unexplained_pull * (1.0 - q) / q;
   }
@@ -227,7 +235,21 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
   if (c.has_yaw) {
     R(2, 2) += c.min_yaw_sigma * c.min_yaw_sigma + bound * bound / 25.0;
   }
-  if (s.last_update >= 0.0 && t_ > s.last_update) {
+  if (p_.correlation_from_innovations) {
+    const Eigen::Vector2d v = nu.head<2>();
+    if (s.has_innovation) {
+      s.innovation_cross += 0.05 * (v.dot(s.prev_innovation) - s.innovation_cross);
+      s.innovation_power += 0.05 * (0.5 * (v.squaredNorm() + s.prev_innovation.squaredNorm()) -
+        s.innovation_power);
+    }
+    s.has_innovation = true;
+    s.prev_innovation = v;
+    const double r = s.innovation_power > 1e-12 ?
+      std::clamp(s.innovation_cross / s.innovation_power, 0.0, 0.98) : 0.0;
+    R *= (1.0 + r) / (1.0 - r);
+  } else if (p_.covariance_intersection) {
+    // nothing here: the weights of prior and measurement are chosen at the update
+  } else if (s.last_update >= 0.0 && t_ > s.last_update) {
     R *= std::max(c.correlation_time / (t_ - s.last_update), 1.0);
   } else {
     R *= std::max(c.correlation_time, 1.0);
@@ -259,7 +281,7 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
       vetoed |= jump.dot(src_[j].agreed_S.ldlt().solve(jump)) > p_.reanchor_veto;
     }
   }
-  if (s.strikes >= p_.reanchor_strikes && has_quality && m.quality >= c.good_quality && !vetoed) {
+  if (s.strikes >= p_.reanchor_strikes && has_quality && m.quality >= good_quality && !vetoed) {
     Eigen::Vector3d d = Eigen::Vector3d::Zero();
     d.head(dim) = nu;
     P_.topLeftCorner<3, 3>() += d * d.transpose();
@@ -271,19 +293,60 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
   if (nis > gate) {
     R *= (nis / gate) * (nis / gate);
   }
-  const Eigen::MatrixXd S = H * P_ * H.transpose() + R;
   if (nis <= gate) {
     s.last_agreed = t_;
-    s.agreed_S = S.topLeftCorner<2, 2>();
+    s.agreed_S = (H * P_ * H.transpose() + R).topLeftCorner<2, 2>();
   }
-  Eigen::MatrixXd K = P_ * H.transpose() * S.inverse();
+  // Covariance intersection: prior over w and measurement over (1 - w), with the w that leaves the
+  // smallest pose covariance (golden section)
+  double w = 1.0;
+  Eigen::MatrixXd Pp = P_, Rm = R;
+  if (p_.covariance_intersection) {
+    // (only the pose is discounted: the slow states, which no measurement observes alone, would
+    // otherwise lose information at every update)
+    auto discounted = [&](double v) {
+        Eigen::VectorXd d = Eigen::VectorXd::Ones(n);
+        d.head<3>().setConstant(1.0 / std::sqrt(v));
+        return Eigen::MatrixXd(d.asDiagonal() * P_ * d.asDiagonal());
+      };
+    auto cost = [&](double v) {
+        const Eigen::MatrixXd Pv = discounted(v), Rv = R / (1.0 - v);
+        const Eigen::MatrixXd Kv = Pv * H.transpose() * (H * Pv * H.transpose() + Rv).inverse();
+        return ((Eigen::MatrixXd::Identity(n, n) - Kv * H) * Pv).topLeftCorner<2, 2>().trace();
+      };
+    double lo = 0.02, hi = 0.98;
+    const double g = 0.6180339887;
+    double a1 = hi - g * (hi - lo), a2 = lo + g * (hi - lo);
+    double f1 = cost(a1), f2 = cost(a2);
+    for (int it = 0; it < 12; ++it) {
+      if (f1 < f2) {
+        hi = a2; a2 = a1; f2 = f1; a1 = hi - g * (hi - lo); f1 = cost(a1);
+      } else {
+        lo = a1; a1 = a2; f1 = f2; a2 = lo + g * (hi - lo); f2 = cost(a2);
+      }
+    }
+    w = 0.5 * (lo + hi);
+    Pp = discounted(w);
+    Rm = R / (1.0 - w);
+  }
+  const Eigen::MatrixXd S = H * Pp * H.transpose() + Rm;
+  Eigen::MatrixXd K = Pp * H.transpose() * S.inverse();
   if (!c.teaches_scale) {
     K.row(4).setZero();
   }
-  x_ += K * nu;
-  x_(2) = wrap(x_(2));
   const Eigen::MatrixXd A = Eigen::MatrixXd::Identity(n, n) - K * H;
-  P_ = A * P_ * A.transpose() + K * R * K.transpose();
+  const Eigen::MatrixXd Pu = A * Pp * A.transpose() + K * Rm * K.transpose();
+  const Eigen::VectorXd dx = K * nu;
+  if (p_.quality_as_probability && has_quality) {
+    // valid with probability q: the update weighed by q, plus the spread between both cases
+    const double q = std::clamp(m.quality, 0.0, 1.0);
+    x_ += q * dx;
+    P_ = q * Pu + (1.0 - q) * P_ + q * (1.0 - q) * dx * dx.transpose();
+  } else {
+    x_ += dx;
+    P_ = Pu;
+  }
+  x_(2) = wrap(x_(2));
   rep.fused = true;
   last_fused_ = t_;
   return rep;

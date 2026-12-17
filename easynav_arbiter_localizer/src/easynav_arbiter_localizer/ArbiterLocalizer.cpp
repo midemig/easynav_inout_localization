@@ -107,6 +107,10 @@ ArbiterLocalizer::on_initialize()
   param("gate2", p.gate2);
   param("gate3", p.gate3);
   param("reanchor_strikes", p.reanchor_strikes);
+  param("alternatives.quality_as_probability", p.quality_as_probability);
+  param("alternatives.increment_floor_from_odometry", p.increment_floor_from_odometry);
+  param("alternatives.correlation_from_innovations", p.correlation_from_innovations);
+  param("alternatives.covariance_intersection", p.covariance_intersection);
   param("reanchor_veto", p.reanchor_veto);
   param("reanchor_veto_time", p.reanchor_veto_time);
   param("seed.lost_time", p.lost_time);

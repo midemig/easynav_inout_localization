@@ -25,7 +25,7 @@ int main(int argc, char ** argv)
     const auto eq = s.find('=');
     const std::string k = s.substr(0, eq);
     const double v = std::stod(s.substr(eq + 1));
-    if (k == "offset_sigma") {g.offset_sigma = v;} else if (k == "gnss_corr") {g.correlation_time = v;} else if (k == "map_corr") {a.correlation_time = v;} else if (k == "increment_floor") {p.increment_floor = v;} else if (k == "scale_sigma") {p.odom_scale_sigma = v;} else if (k == "gnss_teaches") {g.teaches_scale = v != 0.0;} else if (k == "full_quality") {a.full_quality = v;} else if (k == "resets") {a.takes_resets = v != 0.0;} else if (k == "min_quality") {a.min_quality = v;} else if (k == "pull") {a.unexplained_pull = v;} else if (k == "good_quality") {a.good_quality = v;}
+    if (k == "offset_sigma") {g.offset_sigma = v;} else if (k == "gnss_corr") {g.correlation_time = v;} else if (k == "map_corr") {a.correlation_time = v;} else if (k == "increment_floor") {p.increment_floor = v;} else if (k == "scale_sigma") {p.odom_scale_sigma = v;} else if (k == "gnss_teaches") {g.teaches_scale = v != 0.0;} else if (k == "acorr") {p.correlation_from_innovations = v != 0.0;} else if (k == "ci") {p.covariance_intersection = v != 0.0;} else if (k == "pda") {p.quality_as_probability = v != 0.0;} else if (k == "autofloor") {p.increment_floor_from_odometry = v != 0.0;} else if (k == "full_quality") {a.full_quality = v;} else if (k == "resets") {a.takes_resets = v != 0.0;} else if (k == "min_quality") {a.min_quality = v;} else if (k == "pull") {a.unexplained_pull = v;} else if (k == "good_quality") {a.good_quality = v;}
   }
   ArbiterCore f(p, {a, g});
   std::string line;
