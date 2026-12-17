@@ -23,7 +23,7 @@ def load(run):
     db = sqlite3.connect(sorted(glob.glob(os.path.join(run, 'rec', '*.db3')))[0])
     rows = []
     for (d,) in db.execute('SELECT m.data FROM messages m JOIN topics t ON m.topic_id = t.id WHERE t.name = ? '
-                           'ORDER BY m.timestamp', ('/localizer_node/arbiter/pose',)):
+                           'ORDER BY m.timestamp', (os.environ.get('POSE_TOPIC', '/localizer_node/arbiter/pose'),)):
         m = ts.deserialize_cdr(d, 'geometry_msgs/msg/PoseWithCovarianceStamped')
         p, c = m.pose.pose.position, m.pose.covariance
         rows.append((m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, p.x, p.y, np.sqrt(max(c[0] + c[7], 0))))

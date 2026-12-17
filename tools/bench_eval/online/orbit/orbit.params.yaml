@@ -1,0 +1,35 @@
+# OrbitLocalizer (easynav_plugins, branch orbit-localizer) as the node's localizer on the INOUT sequences: 3D
+# LiDAR against the Bonxai map, wheel odometry from TF, GNSS fixes in the same solver. Noise, height band and
+# symmetry settings as in the configuration the user was given (costmap.orbit.params.yaml); the rest are
+# the plugin's defaults. Load after the common file and before the maps / initial pose files.
+localizer_node:
+  ros__parameters:
+    use_sim_time: true
+    localizer_types: [orbit]
+    orbit:
+      rt_freq: 50.0
+      freq: 5.0
+      plugin: easynav_orbit_localizer/OrbitLocalizer
+      mode: planar
+      map_type: bonxai
+      odometry_source: tf
+      noise_translation: 0.05
+      noise_rotation: 0.1
+      noise_translation_to_rotation: 0.1
+      min_noise_xy: 0.02
+      min_noise_yaw: 0.01
+      max_range: 30.0             # 12 m in the given file (a 2D laser indoors); the plugin's default here
+      min_height: 0.3             # 0.05 in the given file; the 3D LiDAR sees the floor (as for the AMCL)
+      max_height: 2.0
+      max_points: 400
+      symmetry:
+        enabled: true
+        sample_step: 0.5
+        range: 12.0
+        threads: 4
+      gps:
+        enabled: true
+        latitude_origin: 40.283343289
+        longitude_origin: -3.821468284
+        altitude_origin: 730.6      # the fixes' ellipsoidal height on the campus ground
+        projection: utm

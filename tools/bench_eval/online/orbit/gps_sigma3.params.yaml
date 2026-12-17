@@ -1,0 +1,6 @@
+# The simulated receiver reports deviations 2-3 times too small
+localizer_node:
+  ros__parameters:
+    orbit:
+      gps:
+        sigma_scale: 3.0

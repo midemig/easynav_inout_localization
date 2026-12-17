@@ -1,0 +1,5 @@
+# OrbitLocalizer on the real URJC sequences: the campus is not flat (z, roll and pitch from the NavMap surface)
+localizer_node:
+  ros__parameters:
+    orbit:
+      mode: planar_terrain
