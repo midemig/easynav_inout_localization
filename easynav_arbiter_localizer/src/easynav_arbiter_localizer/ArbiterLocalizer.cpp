@@ -423,9 +423,9 @@ ArbiterLocalizer::gnss_measurement(
   const bool known = fix.position_covariance_type !=
     sensor_msgs::msg::NavSatFix::COVARIANCE_TYPE_UNKNOWN;
   m.cov = Eigen::Matrix3d::Identity();
-  m.cov.topLeftCorner<2, 2>() << (known ? fix.position_covariance[0] : 1e4),
+  m.cov.topLeftCorner<2, 2>() << (known ? fix.position_covariance[0] : 0.0),
     (known ? fix.position_covariance[1] : 0.0), (known ? fix.position_covariance[3] : 0.0),
-    (known ? fix.position_covariance[4] : 1e4);
+    (known ? fix.position_covariance[4] : 0.0);
   return m;
 }
 
@@ -812,6 +812,8 @@ ArbiterLocalizer::share(NavState & nav_state)
     kv("quality", feeds_[k].quality);
     kv("nis", r.nis);
     kv("increment_var", r.increment_var);
+    kv("covariance_ratio", r.covariance_ratio);
+    kv("covariance_estimated", r.covariance_estimated ? 1.0 : 0.0);
     if (c.offset_sigma > 0.0) {
       kv("offset_x", core_.offset(k).x());
       kv("offset_y", core_.offset(k).y());
@@ -871,7 +873,8 @@ ArbiterLocalizer::publish_status(const rclcpp::Time & now)
     const auto & r = reports_[k];
     const auto o = core_.offset(k);
     for (double v : {feeds_[k].fresh ? 1.0 : 0.0, r.fused ? 1.0 : 0.0, core_.lost(k) ? 1.0 : 0.0,
-        r.reanchored ? 1.0 : 0.0, r.nis, feeds_[k].quality, r.increment_var, o.x(), o.y()})
+        r.reanchored ? 1.0 : 0.0, r.nis, feeds_[k].quality, r.increment_var, o.x(), o.y(),
+        r.covariance_ratio})
     {
       st.data.push_back(v);
     }

@@ -65,8 +65,13 @@ python tools/bench_eval/online/eval_online.py new,old indoor
 | Topic | `<node>/<name>/sources/<source>` | each source's estimate |
 | Topic | `<node>/<name>/status` | `std_msgs/Float64MultiArray` |
 
-Status: `[t, x, y, yaw, position sigma, yaw sigma, gyro bias, time without a source]`, then 9 per source: `new
-measurement, fused, lost, re-anchored, NIS, quality, increment variance, offset x, offset y`.
+Status: `[t, x, y, yaw, position sigma, yaw sigma, gyro bias, time without a source]`, then 10 per source: `new
+measurement, fused, lost, re-anchored, NIS, quality, increment variance, offset x, offset y, covariance ratio`.
+
+Covariances are not trusted blindly, and not required: a source that gives none (zeros, or a GNSS fix of unknown
+covariance) is weighed with the scatter of its own increments against the odometry's, and for every source the
+ratio between the deviation it reports and that scatter is published (`covariance_ratio`: well under 1,
+optimistic; well over 1, pessimistic). It is a diagnostic: the filter only ever inflates a reported covariance.
 
 ## Limits
 

@@ -206,6 +206,41 @@ TEST(ArbiterCore, ASourceThatMovesBeyondTheOdometryIsDistrusted)
   EXPECT_LT(std::abs(r.core.pose().y()), 4.0);     // the GNSS went 10 m away
 }
 
+TEST(ArbiterCore, ASourceWithoutCovarianceGetsTheObservedOne)
+{
+  Rig r(0.0);
+  easynav::arbiter::UpdateReport rep;
+  for (int i = 0; i < 300; ++i) {
+    r.step();
+    if (i % 10 == 0) {
+      Measurement m = r.gnss_at(r.truth + ((i / 10) % 2 ? 0.4 : -0.4), 0.0);
+      m.cov.setZero();
+      rep = r.core.update(1, m);
+    }
+  }
+  EXPECT_TRUE(rep.fused);
+  EXPECT_TRUE(rep.covariance_estimated);
+  EXPECT_NEAR(rep.increment_var, 0.32, 0.15);       // increments of +-0.8 m along x
+  EXPECT_NEAR(r.core.pose().x(), r.truth, 0.5);
+}
+
+TEST(ArbiterCore, TellsOptimisticFromPessimisticCovariances)
+{
+  Rig a(0.0), b(0.0);
+  easynav::arbiter::UpdateReport ra, rb;
+  for (int i = 0; i < 300; ++i) {
+    a.step();
+    b.step();
+    if (i % 10 == 0) {
+      const double e = (i / 10) % 2 ? 0.4 : -0.4;
+      ra = a.core.update(1, a.gnss_at(a.truth + e, 0.0, 0.05));
+      rb = b.core.update(1, b.gnss_at(b.truth + e, 0.0, 5.0));
+    }
+  }
+  EXPECT_LT(ra.covariance_ratio, 0.3);
+  EXPECT_GT(rb.covariance_ratio, 3.0);
+}
+
 TEST(ArbiterCore, LearnsTheGyroBias)
 {
   Rig r;

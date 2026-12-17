@@ -91,7 +91,8 @@ struct Params
 };
 
 /// A measurement of a source: pose of its measured point (the yaw ignored if it has none),
-/// covariance, and quality (NaN: none).
+/// covariance, and quality (NaN: none). A position covariance that is zero or not finite means
+/// the source gives none: the scatter of its increments against the odometry's is used instead.
 struct Measurement
 {
   Eigen::Vector3d pose {Eigen::Vector3d::Zero()};
@@ -107,6 +108,10 @@ struct UpdateReport
   bool reanchored {false};
   double nis {0.0};
   double increment_var {0.0};    // rule 2's smoothed increment discrepancy (m^2)
+  /// Reported over observed deviation (its position covariance against its increments' scatter):
+  /// well over 1, pessimistic; well under 1, optimistic. NaN: none of them yet.
+  double covariance_ratio {std::numeric_limits<double>::quiet_NaN()};
+  bool covariance_estimated {false};   // it gave none: the observed one was used
 };
 
 /// A reset the arbiter asks of a source (the caller does it and calls reset_done()).
@@ -169,6 +174,7 @@ private:
     Eigen::Vector2d prev_z {Eigen::Vector2d::Zero()};
     Eigen::Vector2d prev_dr {Eigen::Vector2d::Zero()};
     double increment_var {0.0};
+    int increments {0};
     // Rule 3
     double last_update {-1.0};
     int strikes {0};

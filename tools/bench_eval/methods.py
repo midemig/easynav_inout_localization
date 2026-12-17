@@ -120,8 +120,15 @@ def run_core(seq, m, gyro_bias=0.0, seed=0, **o):
     import subprocess
     rng = np.random.default_rng(seed)
     dr = DeadReckoning(seq, gyro_bias)
+    # degraded inputs (ablations): odom_scale (wheel distance), gnss_sigma_scale (reported deviations: < 1
+    # optimistic, > 1 pessimistic), gnss_nocov (no covariance at all), gnss_shift (georeference error)
+    if o.get('odom_scale', 1.0) != 1.0:
+        dr.x, dr.y, dr.dist = dr.x * o['odom_scale'], dr.y * o['odom_scale'], dr.dist * o['odom_scale']
+    seq.gps = seq.gps.copy()
+    seq.gps[:, 3:6] *= o.get('gnss_sigma_scale', 1.0) ** 2
+    if o.get('gnss_nocov', False):
+        seq.gps[:, 3:6] = 0.0
     if o.get('gnss_shift', 0.0):
-        seq.gps = seq.gps.copy()
         seq.gps[:, 1] += o['gnss_shift']
         seq.gps[:, 2] -= o['gnss_shift'] * 2 / 3
     ev = events(seq, o.get('scan_every', 2))

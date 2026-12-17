@@ -127,3 +127,39 @@ Pendiente:
    el cociente informado/observado; alternativa, el sombrero completo comparado en el banco.
 2. Online con los bags reales: faltan los bags convertidos y los mapas del campus en el marco corregido.
 3. Repetir el lote online con varias ejecuciones y con deriva de giróscopo; mapa completo; correlación 10 frente a 30 s.
+
+## 8. Covarianzas y degradación de entradas (2026-12-17)
+
+**Covarianzas** (decisión del usuario: versión sencilla). Una fuente sin covarianza (ceros, o un fix GNSS de tipo
+desconocido) se pondera con la dispersión de sus incrementos frente a la odometría, tras 5 incrementos. Para todas
+se publica `covariance_ratio` (desviación informada / observada; < 1 optimista, > 1 pesimista) en el estado y en
+el diagnóstico. Solo es diagnóstico: el filtro nunca reduce una covarianza informada. 9 gtests.
+
+**Degradación configurable, sin regenerar bags**: `tools/bench_eval/online/degrade_inputs.py`, un nodo entre el bag
+y EasyNav (`run_online.sh` lo arranca con `DEGRADE="param:=valor ..."` y `SUFFIX=<etiqueta>`; el bag se reproduce
+con `/tf` remapeado a `/tf_raw`):
+
+| parámetro | efecto |
+|---|---|
+| `imu.gyro_bias_deg_min`, `imu.bias_walk_deg_min` | deriva del giróscopo (constante y paseo aleatorio), en la velocidad angular y en el yaw de la orientación |
+| `odom.scale`, `odom.yaw_scale`, `odom.yaw_drift_deg_m`, `odom.noise_xy`, `odom.noise_yaw_deg` | odometría de ruedas peor, en el TF `odom -> base_footprint` y en el topic |
+| `odom.covariance` (`keep`, `zero`, `scale` + `odom.covariance_scale`) | covarianzas del topic de odometría |
+| `gnss.sigma_scale` | desviaciones del GNSS optimistas (< 1) o pesimistas (> 1) |
+| `gnss.covariance: unknown` | GNSS sin covarianza |
+| `seed` | semilla del ruido |
+
+Ejemplo: `DEGRADE="imu.gyro_bias_deg_min:=-3.0 gnss.sigma_scale:=0.3" SUFFIX=g3opt ./run_online.sh new seq_011 indoor 91`
+y `python eval_online.py new,new_g3opt indoor`. Offline, las mismas ideas como opciones de `evaluate.py`
+(`--bias`, `odom_scale`, `gnss_sigma_scale`, `gnss_nocov`, `gnss_shift`).
+
+Aviso: ni el árbitro nuevo ni el antiguo leen las covarianzas del topic de odometría (predicen con el TF y su propio
+modelo de ruido), así que `odom.covariance` hoy no cambia nada en ellos.
+
+Comprobado online en seq_011 (mapa de interior, una ejecución): sesgo inyectado −3 °/min → estimado −3,11;
+cociente de covarianza del GNSS 0,89 / 2,93 / 8,78 con escala 0,3 / 1 / 3; sin covarianza se fusiona igual.
+Errores: base 0,36 m; giróscopo −3 °/min 0,28; GNSS optimista 0,39; pesimista 0,23; sin covarianza 0,49;
+odometría degradada (escala 0,95, giros ×1,2, ruido) 2,45 (1,84 en interior: AMCL usa el yaw de las ruedas del TF).
+
+Primera ablación offline (núcleo C++, 19 secuencias, mapa de interior, −3 °/min): base 0,48; GNSS optimista 0,51;
+pesimista 0,41; sin covarianza 0,51; giróscopo −6 °/min 0,53; **distancia de odometría −5 %: 1,12** (el v2 no
+estima la escala de la odometría; el robot real tiene −2 a −4 %).

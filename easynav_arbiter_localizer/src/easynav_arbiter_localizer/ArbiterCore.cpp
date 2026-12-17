@@ -150,13 +150,24 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
     const Eigen::Vector2d d =
       (m.pose.head<2>() - s.prev_z) - rot(x_(2) - dr_(2)) * (dr_point - s.prev_dr);
     s.increment_var += p_.increment_alpha * (std::min(d.squaredNorm() / 2.0, 25.0) - s.increment_var);
+    ++s.increments;
   }
   s.has_prev = true;
   s.prev_t = t_;
   s.prev_z = m.pose.head<2>();
   s.prev_dr = dr_point;
-  const double extra = std::max(s.increment_var - p_.increment_floor * p_.increment_floor, 0.0);
+  double extra = std::max(s.increment_var - p_.increment_floor * p_.increment_floor, 0.0);
   rep.increment_var = s.increment_var;
+  // Its covariance: the reported one, or (none given) what its increments scatter
+  const Eigen::Matrix2d reported = m.cov.topLeftCorner<2, 2>();
+  const bool has_cov = reported.allFinite() && reported.trace() > 1e-12;
+  const bool observed = s.increments >= 5;
+  if (has_cov && observed && s.increment_var > 1e-12) {
+    rep.covariance_ratio = std::sqrt(0.5 * reported.trace() / s.increment_var);
+  }
+  if (!has_cov && !observed) {
+    return rep;                  // nothing to weigh it with yet
+  }
   if (s.offset_idx >= 0) {
     P_.block<2, 2>(s.offset_idx, s.offset_idx) += Eigen::Matrix2d::Identity() * extra;
   }
@@ -190,6 +201,16 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
     nu(2) = wrap(m.pose.z() - x_(2));
   }
   Eigen::MatrixXd R = m.cov.topLeftCorner(dim, dim);
+  if (!has_cov) {
+    R.setZero();
+    R(0, 0) = R(1, 1) = s.increment_var;
+    extra = 0.0;
+    rep.covariance_estimated = true;
+  }
+  if (c.has_yaw && !(std::isfinite(R(2, 2)) && R(2, 2) > 0.0)) {
+    R.row(2).setZero();
+    R.col(2).setZero();
+  }
   double bound = 0.0;
   if (has_quality) {
     bound = c.unexplained_pull * (1.0 - m.quality) / std::max(m.quality, 1e-3);
