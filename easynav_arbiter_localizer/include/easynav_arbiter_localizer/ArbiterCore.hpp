@@ -80,6 +80,12 @@ struct Params
   // a source's correlation estimated from its own innovations (their lag-1 autocorrelation r gives
   // the usual variance inflation of correlated samples, (1 + r) / (1 - r)) instead of correlation_time
   bool correlation_from_innovations {false};
+  // rule 2 as a three-cornered hat: where two sources and the odometry overlap, the scatter of the
+  // three pairs of increments gives each one's own (V_ko + V_kj - V_jo) / 2, the odometry's
+  // included: none is taken as the standard. A source's own scatter replaces its excess over the
+  // floor, and the odometry's inflates the prediction (slips). Elsewhere, rule 2 as usual, with
+  // the floor the hat last found for the odometry
+  bool three_cornered_hat {false};
 
   // Odometry noise: m^2 per metre along and across the motion, rad^2 per radian turned and per
   // second; gyro bias (a state): deviation at the start (rad/s) and walk (rad^2/s^3)
@@ -184,6 +190,8 @@ public:
   Eigen::Vector3d pose() const {return x_.head<3>();}
   Eigen::Matrix3d covariance() const {return P_.topLeftCorner<3, 3>();}
   double gyro_bias() const {return x_(3);}
+  /// Three-cornered hat: the odometry's noise over its model's (1: as modelled, or no hat).
+  double odom_inflation() const {return odom_inflation_;}
   /// The odometry's distance scale error: it travels (1 + this) times what it says.
   double odom_scale() const {return x_(4);}
   Eigen::Vector2d offset(std::size_t k) const;
@@ -205,6 +213,12 @@ private:
     double increment_var {0.0};
     int increments {0};
     double odom_var_since {0.0};
+    // Three-cornered hat: its last measurement (base position, dead-reckoned base, time)
+    Eigen::Vector2d last_base {Eigen::Vector2d::Zero()};
+    Eigen::Vector2d last_dr_base {Eigen::Vector2d::Zero()};
+    double last_time {-1e9};
+    double hat_var {-1.0};         // its own increment scatter by the hat (m^2; < 0: none)
+    double hat_time {-1e9};
     // lag-1 autocorrelation of its innovations (smoothed products)
     bool has_innovation {false};
     Eigen::Vector2d prev_innovation {Eigen::Vector2d::Zero()};
@@ -222,6 +236,21 @@ private:
   };
 
   Eigen::Vector2d rotated_lever(std::size_t k, double yaw) const;
+  void hat(std::size_t k, const Eigen::Vector2d & base);
+
+  /// A pair of sources' common epochs: both at the last one, and the smoothed increment scatters
+  struct Pair
+  {
+    bool has_prev {false};
+    double t {0.0};
+    Eigen::Vector2d zk {Eigen::Vector2d::Zero()}, zj {Eigen::Vector2d::Zero()};
+    Eigen::Vector2d dr {Eigen::Vector2d::Zero()};
+    double v_ko {0.0}, v_jo {0.0}, v_kj {0.0}, dist {0.0};
+    int n {0};
+  };
+  std::vector<Pair> pairs_;      // [k * size + j], updated at k's measurements
+  double hat_odom_var_m_ {-1.0}; // the odometry's own scatter per metre by the hat (m^2/m; < 0: none)
+  double odom_inflation_ {1.0};
 
   Params p_;
   std::vector<SourceConfig> cfg_;

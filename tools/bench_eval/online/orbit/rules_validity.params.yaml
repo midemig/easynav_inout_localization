@@ -1,0 +1,5 @@
+localizer_node:
+  ros__parameters:
+    orbit:
+      arbiter_rules:
+        scan_validity: true

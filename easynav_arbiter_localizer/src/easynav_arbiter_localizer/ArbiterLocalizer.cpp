@@ -111,6 +111,7 @@ ArbiterLocalizer::on_initialize()
   param("alternatives.increment_floor_from_odometry", p.increment_floor_from_odometry);
   param("alternatives.correlation_from_innovations", p.correlation_from_innovations);
   param("alternatives.covariance_intersection", p.covariance_intersection);
+  param("alternatives.three_cornered_hat", p.three_cornered_hat);
   param("reanchor_veto", p.reanchor_veto);
   param("reanchor_veto_time", p.reanchor_veto_time);
   param("seed.lost_time", p.lost_time);

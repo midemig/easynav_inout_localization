@@ -1,0 +1,9 @@
+# The three parameter-free alternatives that were neutral offline (docs/ESTADO_ARBITRO_V2.md, section 10)
+localizer_node:
+  ros__parameters:
+    arbiter:
+      alternatives:
+        quality_as_probability: true
+        increment_floor_from_odometry: true
+      gnss:
+        offset_sigma: 20.0

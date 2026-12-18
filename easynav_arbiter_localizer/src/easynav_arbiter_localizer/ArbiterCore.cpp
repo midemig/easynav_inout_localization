@@ -60,6 +60,7 @@ ArbiterCore::ArbiterCore(const Params & params, const std::vector<SourceConfig> 
   }
   x_ = Eigen::VectorXd::Zero(n);
   P_ = Eigen::MatrixXd::Zero(n, n);
+  pairs_.assign(cfg_.size() * cfg_.size(), Pair());
 }
 
 void ArbiterCore::initialize(double t, const Eigen::Vector3d & pose, const Eigen::Matrix3d & cov)
@@ -110,8 +111,8 @@ void ArbiterCore::predict(double t, const Eigen::Vector2d & d_body, double d_yaw
 
   const double dist = d_body.norm(), turn = std::abs(d_yaw);
   Eigen::Matrix2d Qb = Eigen::Matrix2d::Zero();
-  Qb(0, 0) = p_.odom_long_var * dist + 1e-8;
-  Qb(1, 1) = p_.odom_lat_var * dist + 1e-8;
+  Qb(0, 0) = p_.odom_long_var * dist * odom_inflation_ + 1e-8;
+  Qb(1, 1) = p_.odom_lat_var * dist * odom_inflation_ + 1e-8;
   Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(n, n);
   Q.topLeftCorner<2, 2>() = rot(x_(2)) * Qb * rot(x_(2)).transpose();
   Q(2, 2) = p_.odom_rotation_var * turn + p_.heading_drift_var * dt;
@@ -140,6 +141,62 @@ Eigen::Vector2d ArbiterCore::offset(std::size_t k) const
   return i >= 0 ? Eigen::Vector2d(x_.segment<2>(i)) : Eigen::Vector2d(Eigen::Vector2d::Zero());
 }
 
+void ArbiterCore::hat(std::size_t k, const Eigen::Vector2d & base)
+{
+  // Common epochs of k (now) with every source j measured just before (its estimate moved here
+  // by the little the odometry did since): increments of k, j and the odometry over them
+  auto & s = src_[k];
+  const Eigen::Matrix2d to_map = rot(x_(2) - dr_(2));
+  const Eigen::Vector2d dr_base = dr_.head<2>();
+  const double model_m = 0.5 * (p_.odom_long_var + p_.odom_lat_var);
+  double own = 0.0, odo_m = 0.0;
+  int found = 0;
+  for (std::size_t j = 0; j < src_.size(); ++j) {
+    if (j == k || t_ - src_[j].last_time > 0.5 * p_.increment_max_gap / 2.5) {
+      continue;
+    }
+    auto & pr = pairs_[k * src_.size() + j];
+    const Eigen::Vector2d zj = src_[j].last_base + to_map * (dr_base - src_[j].last_dr_base);
+    if (pr.has_prev && t_ - pr.t < p_.increment_max_gap) {
+      const Eigen::Vector2d d_o = to_map * (dr_base - pr.dr) * (1.0 + x_(4));
+      const Eigen::Vector2d d_k = base - pr.zk, d_j = zj - pr.zj;
+      const double a = p_.increment_alpha;
+      pr.v_ko += a * (std::min((d_k - d_o).squaredNorm() / 2.0, 25.0) - pr.v_ko);
+      pr.v_jo += a * (std::min((d_j - d_o).squaredNorm() / 2.0, 25.0) - pr.v_jo);
+      pr.v_kj += a * (std::min((d_k - d_j).squaredNorm() / 2.0, 25.0) - pr.v_kj);
+      pr.dist += a * (d_o.norm() - pr.dist);
+      ++pr.n;
+    } else {
+      pr.n = 0;
+    }
+    pr.has_prev = true;
+    pr.t = t_;
+    pr.zk = base;
+    pr.zj = zj;
+    pr.dr = dr_base;
+    if (pr.n >= 5) {
+      own += std::max(0.5 * (pr.v_ko + pr.v_kj - pr.v_jo), 0.0);
+      if (pr.dist > 0.05) {
+        odo_m += std::max(0.5 * (pr.v_ko + pr.v_jo - pr.v_kj), 0.0) / pr.dist;
+      } else {
+        odo_m += model_m;
+      }
+      ++found;
+    }
+  }
+  s.last_base = base;
+  s.last_dr_base = dr_base;
+  s.last_time = t_;
+  if (found > 0) {
+    s.hat_var = own / found;
+    s.hat_time = t_;
+    hat_odom_var_m_ = odo_m / found;
+    odom_inflation_ = std::clamp(hat_odom_var_m_ / model_m, 1.0, 100.0);
+  } else if (t_ - s.hat_time > p_.increment_max_gap) {
+    s.hat_var = -1.0;
+  }
+}
+
 UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
 {
   UpdateReport rep;
@@ -165,10 +222,18 @@ UpdateReport ArbiterCore::update(std::size_t k, const Measurement & m)
   s.prev_t = t_;
   s.prev_z = m.pose.head<2>();
   s.prev_dr = dr_point;
-  const double floor_var = p_.increment_floor_from_odometry ? s.odom_var_since :
+  double floor_var = p_.increment_floor_from_odometry ? s.odom_var_since :
     p_.increment_floor * p_.increment_floor;
+  if (p_.three_cornered_hat) {
+    hat(k, m.pose.head<2>() - rot(x_(2)) * c.lever);
+    // without a third corner: the odometry's share as the hat last found it (else as modelled)
+    floor_var = s.odom_var_since * odom_inflation_;
+  }
   s.odom_var_since = 0.0;
   double extra = std::max(s.increment_var - floor_var, 0.0);
+  if (p_.three_cornered_hat && s.hat_var >= 0.0) {
+    extra = s.hat_var;
+  }
   rep.increment_var = s.increment_var;
   // Its covariance: the reported one, or (none given) what its increments scatter
   const Eigen::Matrix2d reported = m.cov.topLeftCorner<2, 2>();

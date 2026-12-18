@@ -279,6 +279,44 @@ TEST(ArbiterCore, LearnsTheGyroBias)
   EXPECT_NEAR(r.core.gyro_bias(), bias, 0.3 * std::abs(bias));
 }
 
+TEST(ArbiterCore, TheHatBlamesTheOdometryWhenItSlips)
+{
+  // A localizer and a GNSS that agree; the wheels report jittery distances (slipping)
+  Params p;
+  p.three_cornered_hat = true;
+  SourceConfig map, gnss;
+  map.name = "map";
+  gnss.name = "gnss";
+  gnss.has_yaw = false;
+  gnss.min_sigma = 0.3;
+  gnss.teaches_scale = false;
+  ArbiterCore core(p, {map, gnss});
+  core.initialize(0.0, {0.0, 0.0, 0.0}, Eigen::Vector3d(0.09, 0.09, 0.0036).asDiagonal());
+  double t = 0.0, truth = 0.0;
+  easynav::arbiter::UpdateReport rg;
+  for (int i = 0; i < 1200; ++i) {
+    t += 0.1;
+    truth += 0.1;
+    const double slip = (i / 10) % 2 ? 1.6 : 0.4;        // the wheels: +-60 %, second by second
+    core.predict(t, {0.1 * slip, 0.0}, 0.0);
+    if (i % 2 == 1) {
+      Measurement m;
+      m.pose = {truth, 0.0, 0.0};
+      m.cov = Eigen::Vector3d(0.0025, 0.0025, 0.0004).asDiagonal();
+      m.quality = 0.9;
+      core.update(0, m);
+    }
+    if (i % 10 == 9) {
+      Measurement g;
+      g.pose = {truth, 0.0, 0.0};
+      g.cov = Eigen::Vector3d(0.09, 0.09, 1.0).asDiagonal();
+      rg = core.update(1, g);
+    }
+  }
+  EXPECT_GT(core.odom_inflation(), 5.0);       // the odometry's noise is found far over its model
+  EXPECT_NEAR(core.pose().x(), truth, 0.3);
+}
+
 TEST(ArbiterCore, LearnsTheOdometryScale)
 {
   Rig r;

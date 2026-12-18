@@ -1,0 +1,11 @@
+# OrbitLocalizer with the arbiter's rules inside (local patch orbit_rules.patch): the scan counts only where
+# the map explains at least half of it, the GPS has an offset state, its increments against the odometry
+# widen its deviation, and its gate is soft
+localizer_node:
+  ros__parameters:
+    orbit:
+      arbiter_rules:
+        scan_validity: true
+        gps_offset: true
+        gps_increments: true
+        gps_soft_gate: true

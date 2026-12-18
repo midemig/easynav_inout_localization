@@ -1,0 +1,7 @@
+localizer_node:
+  ros__parameters:
+    orbit:
+      arbiter_rules:
+        gps_offset: true
+        gps_increments: true
+        gps_soft_gate: true

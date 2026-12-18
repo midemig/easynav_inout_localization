@@ -1,0 +1,7 @@
+# Orbit's own global relocalization and symmetry twins off (off its map it is "lost" by design)
+localizer_node:
+  ros__parameters:
+    orbit:
+      lost_cycles: 1000000000
+      symmetry:
+        enabled: false

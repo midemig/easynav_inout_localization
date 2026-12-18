@@ -1,0 +1,162 @@
+diff --git a/localizers/easynav_orbit_localizer/include/easynav_orbit_localizer/OrbitLocalizer.hpp b/localizers/easynav_orbit_localizer/include/easynav_orbit_localizer/OrbitLocalizer.hpp
+index fe9d9b6..a9b4124 100644
+--- a/localizers/easynav_orbit_localizer/include/easynav_orbit_localizer/OrbitLocalizer.hpp
++++ b/localizers/easynav_orbit_localizer/include/easynav_orbit_localizer/OrbitLocalizer.hpp
+@@ -255,6 +255,18 @@ protected:
+   int utm_zone_ {0};
+   std::vector<rclcpp::Time> gps_last_stamp_;
+   int gps_rejected_ {0};
++  // LOCAL PATCH (arbiter rules inside Orbit)
++  bool rule_scan_validity_ {false}, rule_gps_offset_ {false}, rule_gps_increments_ {false};
++  bool rule_gps_soft_gate_ {false};
++  bool gps_has_prev_ {false};
++  rclcpp::Time gps_prev_stamp_ {0, 0, RCL_ROS_TIME};
++  Eigen::Vector3d gps_prev_p_ {Eigen::Vector3d::Zero()}, gps_prev_ant_ob_ {Eigen::Vector3d::Zero()};
++  double gps_increment_var_ {0.0};
++  Eigen::Vector2d gps_offset_ {Eigen::Vector2d::Zero()};
++  Eigen::Matrix2d gps_offset_P_ {Eigen::Matrix2d::Identity() * 400.0};
++  // LOCAL PATCH (hosting under an arbiter)
++  bool publish_tf_ {true};
++  rclcpp::Time last_reset_stamp_ {0, 0, RCL_ROS_TIME};
+   int depth_rejected_ {0};
+   rclcpp::Time depth_used_ {0, 0, RCL_ROS_TIME};
+   std::unordered_map<std::string, Pose> mountings_;
+diff --git a/localizers/easynav_orbit_localizer/src/easynav_orbit_localizer/OrbitLocalizer.cpp b/localizers/easynav_orbit_localizer/src/easynav_orbit_localizer/OrbitLocalizer.cpp
+index 05db80d..8032c2b 100644
+--- a/localizers/easynav_orbit_localizer/src/easynav_orbit_localizer/OrbitLocalizer.cpp
++++ b/localizers/easynav_orbit_localizer/src/easynav_orbit_localizer/OrbitLocalizer.cpp
+@@ -209,7 +209,13 @@ void OrbitLocalizer::readParameters()
+   param(node, p + "symmetry.elevation_max", graph_rays_.elevation_max);
+   param(node, p + "symmetry.cache_file", graph_cache_);
+   param(node, p + "symmetry.spawn_weight", spawn_weight_);
++  param(node, p + "publish_tf", publish_tf_);     // LOCAL PATCH (hosting): false under an arbiter
+   param(node, p + "gps.enabled", gps_enabled_);
++  // LOCAL PATCH (arbiter rules inside Orbit): see the README section "Arbiter rules"
++  param(node, p + "arbiter_rules.scan_validity", rule_scan_validity_);
++  param(node, p + "arbiter_rules.gps_offset", rule_gps_offset_);
++  param(node, p + "arbiter_rules.gps_increments", rule_gps_increments_);
++  param(node, p + "arbiter_rules.gps_soft_gate", rule_gps_soft_gate_);
+   param(node, p + "gps.latitude_origin", latitude_origin_);
+   param(node, p + "gps.longitude_origin", longitude_origin_);
+   param(node, p + "gps.altitude_origin", altitude_origin_);
+@@ -485,8 +491,10 @@ void OrbitLocalizer::update_rt(NavState & nav_state)
+   tf_msg.header.frame_id = tf_info.map_frame;
+   tf_msg.child_frame_id = tf_info.odom_frame;
+   tf_msg.transform = toTransformMsg(X_mo);
+-  RTTFBuffer::getInstance()->setTransform(tf_msg, "easynav", false);
+-  tf_broadcaster_->sendTransform(tf_msg);
++  if (publish_tf_) {   // LOCAL PATCH (hosting)
++    RTTFBuffer::getInstance()->setTransform(tf_msg, "easynav", false);
++    tf_broadcaster_->sendTransform(tf_msg);
++  }
+ 
+   auto odom = poseMessage(X_mo * X_ob, P);
+   odom.header.stamp = stamp;
+@@ -880,6 +888,44 @@ void OrbitLocalizer::collectAbsolute(
+         known ? std::sqrt(std::max(fix.position_covariance[4], 1e-4)) : 1.0,
+         known ? std::sqrt(std::max(fix.position_covariance[8], 1e-4)) : 1.0) * gps_sigma_scale_;
+       m.use_z = gps_use_z_ && mode_ == Mode::Free;
++      // LOCAL PATCH, rule 2 (the odometry as the transfer standard): what the fix moved since the
++      // last one beyond what the odometry did widens its deviation, whatever the receiver reports
++      if (rule_gps_increments_) {
++        const Pose X_ob_fix = odomAt(stamp);
++        const Eigen::Vector3d ant_ob = X_ob_fix * m.lever;
++        if (gps_has_prev_ && (stamp - gps_prev_stamp_).seconds() < 2.5) {
++          // odometry frame -> map frame by the prediction's heading over the odometry's
++          const Eigen::Matrix3d R_mo = X_pred.linear() * X_ob_fix.linear().transpose();
++          const Eigen::Vector3d d = (m.p_map - gps_prev_p_) - R_mo * (ant_ob - gps_prev_ant_ob_);
++          gps_increment_var_ += 0.2 * (std::min(d.head<2>().squaredNorm() / 2.0, 25.0) -
++            gps_increment_var_);
++        }
++        gps_has_prev_ = true;
++        gps_prev_stamp_ = stamp;
++        gps_prev_p_ = m.p_map;
++        gps_prev_ant_ob_ = ant_ob;
++        m.sigma.head<2>() = (m.sigma.head<2>().cwiseAbs2().array() + gps_increment_var_).sqrt();
++      }
++      // LOCAL PATCH, offset (a georeference error, a receiver's session bias): a constant in x, y
++      // learnt from the fixes against the prediction, as fast as the prediction is sure (the map
++      // holding the pose, or the start); the fix is used without it, wider by what is unknown of it
++      if (rule_gps_offset_) {
++        const Eigen::Vector2d pred = (X_pred * m.lever).head<2>();
++        const Eigen::Matrix2d Ppos = (X_pred.linear() * P.block<3, 3>(0, 0) *
++          X_pred.linear().transpose()).topLeftCorner<2, 2>();
++        const Eigen::Matrix2d S = gps_offset_P_ + Ppos +
++          Eigen::Matrix2d(m.sigma.head<2>().cwiseAbs2().asDiagonal());
++        const Eigen::Matrix2d K = gps_offset_P_ * S.inverse();
++        const Eigen::Vector2d innov = m.p_map.head<2>() - pred - gps_offset_;
++        if (innov.dot(S.ldlt().solve(innov)) < 25.0) {      // 5 sigma: not a jump
++          gps_offset_ += K * innov;
++          gps_offset_P_ = (Eigen::Matrix2d::Identity() - K) * gps_offset_P_;
++        }
++        gps_offset_P_ += Eigen::Matrix2d::Identity() * 1e-5;
++        m.p_map.head<2>() -= gps_offset_;
++        m.sigma.x() = std::sqrt(m.sigma.x() * m.sigma.x() + gps_offset_P_(0, 0));
++        m.sigma.y() = std::sqrt(m.sigma.y() * m.sigma.y() + gps_offset_P_(1, 1));
++      }
+       // Gate: a fix the prediction cannot explain (a jump, multipath) is left out; many in a row
+       // mean the prediction is the wrong one
+       const Eigen::Vector3d r = X_pred * m.lever - m.p_map;
+@@ -890,6 +936,13 @@ void OrbitLocalizer::collectAbsolute(
+       const Eigen::MatrixXd S = (J * P * J.transpose()).topLeftCorner(n, n) +
+         m.sigma.head(n).cwiseAbs2().asDiagonal().toDenseMatrix();
+       const double d2 = r.head(n).transpose() * S.inverse() * r.head(n);
++      // LOCAL PATCH, soft gate: a fix beyond the gate is not dropped, its deviation is widened to
++      // fit (a prediction gone wrong comes back with the fixes that follow)
++      if (rule_gps_soft_gate_) {
++        if (d2 > gps_gate_) {m.sigma *= d2 / gps_gate_;}
++        positions.push_back(m);
++        continue;
++      }
+       if (d2 > gps_gate_ && gps_rejected_ < 10) {
+         ++gps_rejected_;
+         RCLCPP_WARN_THROTTLE(
+@@ -1082,6 +1135,14 @@ void OrbitLocalizer::correctAll(
+         r = r2;
+       }
+     }
++    // LOCAL PATCH, rule 1 (validity): a scan that the map explains by less than half where it was
++    // matched says nothing of the pose (off the map, a look-alike place): the odometry and the
++    // absolute measurements alone correct it
++    if (rule_scan_validity_ && !pts.empty() && judged(pts) && r.score < 0.5) {
++      const double scan_score = r.score;
++      r = matcher_->match({}, X_pred, &prior, positions, depths, attitudes);
++      r.score = scan_score;
++    }
+     Pose X = r.pose;
+     placeOnTerrain(nav_state, X, R_imu);
+     h.X_mo = X * X_ob.inverse();
+@@ -1422,6 +1483,25 @@ void OrbitLocalizer::relocalize(
+ 
+ void OrbitLocalizer::update(NavState & nav_state)
+ {
++  // LOCAL PATCH (hosting): a pose handed over by a plugin hosting this one; each new stamp is a reset
++  if (nav_state.has("localizer.reset_pose")) {
++    const auto & reset =
++      nav_state.get<geometry_msgs::msg::PoseWithCovarianceStamped>("localizer.reset_pose");
++    const rclcpp::Time stamp(reset.header.stamp, RCL_ROS_TIME);
++    if (stamp > last_reset_stamp_) {
++      last_reset_stamp_ = stamp;
++      Mat6 P = Mat6::Zero();
++      for (int r = 0; r < 6; ++r) {
++        for (int c = 0; c < 6; ++c) {
++          P(r, c) = reset.pose.covariance[6 * r + c];
++        }
++      }
++      for (int k = 0; k < 6; ++k) {
++        if (P(k, k) <= 0.0) {P(k, k) = k < 3 ? 0.01 : 0.0004;}
++      }
++      resetAt(fromMsg(reset.pose.pose), P);
++    }
++  }
+   const double t0 = seconds();
+   if (!ensureMap(nav_state)) {return;}
+   Pose X_ob;
+@@ -1557,6 +1637,7 @@ void OrbitLocalizer::publish(NavState & nav_state)
+   odom.header.stamp = now;
+   nav_state.set("robot_pose", odom);
+   nav_state.set("localizer.orbit.match_score", winner_score_);
++  nav_state.set("localizer.quality", static_cast<double>(winner_score_));   // LOCAL PATCH (hosting)
+   nav_state.set("localizer.orbit.hypotheses", static_cast<int>(hyps_.size()));
+   nav_state.set("localizer.orbit.ambiguity", ambiguity_);
+   nav_state.set("localizer.orbit.lost", lost_.load());

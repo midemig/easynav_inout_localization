@@ -124,6 +124,12 @@ def run_core(seq, m, gyro_bias=0.0, seed=0, **o):
     # optimistic, > 1 pessimistic), gnss_nocov (no covariance at all), gnss_shift (georeference error)
     if o.get('odom_scale', 1.0) != 1.0:
         dr.x, dr.y, dr.dist = dr.x * o['odom_scale'], dr.y * o['odom_scale'], dr.dist * o['odom_scale']
+    if o.get('odom_slip', 0.0):               # wheel spin: 3 s bursts every 20 s, the distance times odom_slip
+        burst = ((dr.t - dr.t[0]) % 20.0) < 3.0
+        k = np.where(burst, o['odom_slip'], 1.0)
+        dr.x = np.cumsum(np.diff(dr.x, prepend=dr.x[0]) * k) + dr.x[0]
+        dr.y = np.cumsum(np.diff(dr.y, prepend=dr.y[0]) * k) + dr.y[0]
+        dr.dist = np.cumsum(np.diff(dr.dist, prepend=dr.dist[0]) * k) + dr.dist[0]
     seq.gps = seq.gps.copy()
     seq.gps[:, 3:6] *= o.get('gnss_sigma_scale', 1.0) ** 2
     if o.get('gnss_nocov', False):
@@ -136,7 +142,7 @@ def run_core(seq, m, gyro_bias=0.0, seed=0, **o):
     pose0, cov0 = start(seq, t0, rng)
     loc = MapLocalizer(m, pose0, cov0, honest=o.get('honest', True))
     exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'arbiter_core_server')
-    args = [f'{k}={v}' for k, v in o.items() if k in ('offset_sigma', 'gnss_corr', 'map_corr', 'increment_floor', 'resets', 'min_quality', 'pull', 'good_quality', 'scale_sigma', 'gnss_teaches', 'full_quality', 'ci', 'pda', 'autofloor', 'acorr')]
+    args = [f'{k}={v}' for k, v in o.items() if k in ('offset_sigma', 'gnss_corr', 'map_corr', 'increment_floor', 'resets', 'min_quality', 'pull', 'good_quality', 'scale_sigma', 'gnss_teaches', 'full_quality', 'ci', 'pda', 'autofloor', 'acorr', 'hat')]
     p = subprocess.Popen([exe] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
     def ask(line):
